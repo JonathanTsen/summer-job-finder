@@ -23,43 +23,59 @@ For languages give an honest level (CEFR if known).
 
 ## Personal letter (one page, four paragraphs)
 
-1. **Who I am.** Name, course, university, country, the period wanted, and the one interest that brings me here.
-2. **My strongest experience.** The problem, what I did, what came out. The one closest to the professor's area.
-3. **A second one** that shows initiative: a group founded, volunteering, a job, something taught.
-4. **Why this lab and what I bring.** The hook, how I could help, and a clear request: a 15-minute call.
+The same four parts as the email below: who I am and why this lab, the story, what I do now with results, the request.
 
 It must sound like the person. Ask for two or three details only they could tell and use them. Avoid "I am writing to
 express my deep passion", "esteemed", "cutting-edge" and long praise of the professor.
 
 ## Email
 
-The letter goes in the body, cut to about 150-200 words. The CV goes attached as PDF, and the full letter too if the
-person wants.
+The letter itself goes in the body: about 250-350 words, four paragraphs, CV attached as PDF. This is the structure of
+real emails that led to conversations with professors. Follow it closely, and fill it with this person's own facts.
 
 ```
-Subject: Summer Job Opportunity: Research in [area]
+Subject: Summer Job Opportunity Research in [area]
 
-Dear Professor [Last name],
+Dear Dr. [Last name],
 
-My name is [name], a [year] [course] student at [university], in [country]. [Hook: what the
-professor's specific project or paper does, and how it connects to my work.]
+My name is [name], and I am a [year] studying [course] at [university], in [country]. I am writing to express my
+interest in [the exact name of the lab or project]. [Hook: what that lab does, and what it has in common with my work.]
+I would like to offer my services as a summer assistant in your laboratory, from [month] to [month] [year]. [Only if the
+person decided it: I am not looking for payment.] It would be a great honor to have you as a mentor.
 
-[Closest experience: problem, what I did, result.] [One more sentence: a second experience or skills the lab uses.]
+[The story. One moment that shows where the drive comes from: the challenge, the effort, the result with a number.]
+[What it taught me, and what I did for others because of it: a group founded, classes given, volunteering, with a
+number.]
 
-I would like to join [lab] from [month] to [month] [year], [in person / remotely]. I could help with [concrete task].
-Would you have 15 minutes for a call in the coming weeks?
+Currently, as [role] at [place], [one line on what the place is], I [did what], and [result with a number]. That helped
+[who] to [what]. [Second project, closest to the lab: what it does, method, who with, my role in the team.]
 
-My CV is attached. Thank you for your time.
+Please let me know if you have any opportunities in your research or laboratory. [Only if true: why the visa is simple,
+such as a second citizenship.] My CV is attached. Thank you very much for your time and attention. I look forward to
+hearing from you.
 
 Best regards,
 [name]
 [LinkedIn] | [portfolio]
 ```
 
-Use "Dr." or the local title when the page shows it. When the gender is unknown, "Professor" avoids mistakes.
-If the person can work unpaid, say so only if they decided it.
+What each part is for:
 
-The hook states a fact about the professor's work. Do not write "I read" or "I saw" unless the person confirmed it.
+1. **Who I am and why you.** The lab is named in the first lines. An email that could go to anyone is easy to ignore.
+2. **The story.** The part the professor remembers. Ask the person for it: "What is something hard you decided to do,
+   even as a child, and how did it end?" No story yet? Use something they built or organised. Never make one up.
+3. **What I do now.** Work or research with results in numbers, and the project closest to the lab last.
+4. **The request.** Simple and polite.
+
+What changes for each professor: name, area, lab, hook, and which project closes paragraph 3. The story stays.
+
+- Winter: "Winter Job Opportunity Research in [area]" and "winter assistant". Write to a professor in the person's own
+  country in the local language, with the same structure.
+- "I have been following your work for some time" and "I read" only when the person confirmed it. The hook states a fact
+  about the professor's work instead.
+- Cut empty phrases: "I am a hard worker", "ideal candidate", "your research is a great inspiration". The story and the
+  numbers already say it.
+- Use "Professor" or the local title when the page shows it.
 
 ## Follow-up (one, after 2-3 weeks, replying in the same thread)
 
@@ -70,7 +86,7 @@ Type: follow-up
 
 Dear Professor [Last name],
 
-I am following up on my message of [date] about a summer research opportunity in [area]. [One new fact: a result, a
+I am following up on my message of [date] about a summer opportunity in your laboratory. [One new fact: a result, a
 course finished, a question about a recent paper.] If you are not taking students, could you point me to a colleague
 who might be?
 

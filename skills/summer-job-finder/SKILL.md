@@ -149,7 +149,7 @@ Read `references/writing.md` before writing. In short:
 
 - **CV** in English, in the format of the host country, one page for students unless the country expects more, with a
   LinkedIn link, no home address. Look up the country's current convention.
-- **Personal letter**: one page, four paragraphs. Who I am; two about what I did; why this lab and what I bring.
+- **Personal letter**: one page, four paragraphs. Who I am and why this lab; a story that shows drive; what I do now, with numbers; the request.
 - Show, do not claim: "I ran a 12-person study group for a year", not "I am a leader".
 
 Write a first version of both even when facts are missing, with `[ADD: ...]` where one is needed, and list the gaps.
@@ -158,17 +158,17 @@ Show both to the person and get their OK before producing emails.
 
 ## 5. Emails
 
-Subject: `Summer Job Opportunity: Research in <professor's area>` (or `Winter`). If the person is offering remote or
+Follow the email structure in `references/writing.md`. Subject: `Summer Job Opportunity Research in <professor's area>` (or `Winter`). If the person is offering remote or
 unpaid work, or wants a visiting-student period, name that instead.
 
 Write one plain-text file per professor, `emails/<name>.md`, in exactly this form (paths relative to `summer-job/`):
 
 ```
 To: professor@university.edu
-Subject: Summer Job Opportunity: Research in Soil Science
+Subject: Summer Job Opportunity Research in Soil Science
 Attachments: Ana_Silva_CV.pdf
 
-Dear Professor Jones,
+Dear Dr. Jones,
 ...
 ```
 
