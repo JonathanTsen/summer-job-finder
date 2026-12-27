@@ -103,7 +103,8 @@ the one they chose.
 2. Open the link and attach the CV. If your tool cannot attach files, stop and ask the person to attach it in that
    window. Do not send without it.
 3. **Read the window before sending:** recipient, subject, whole text with its paragraphs, attachment finished uploading.
-4. Press Send. Wait for the "sent" notice, or open Sent and find it.
+4. Press Send. Wait for the "sent" notice, or open Sent and find it. Gmail closes the compose tab by itself after
+   sending: that alone proves nothing, so open Gmail again and find the message in Sent by its subject.
 5. At once: `python3 SKILL_DIR/scripts/tracker.py sent contacts.csv professor@university.edu`
 6. Wait a minute or two before the next.
 
