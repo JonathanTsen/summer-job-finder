@@ -57,17 +57,7 @@ Faço psicologia, 3º ano, trabalhei na clínica-escola. Quero Canadá ou Portug
 
 ## 🧭 Como funciona
 
-```mermaid
-flowchart LR
-    A["Seu CV ou<br>uma descrição"] --> B["Universidades<br>da sua área"]
-    B --> C["Professores e<br>e-mails oficiais"]
-    C --> D["CV, carta e um<br>e-mail para cada"]
-    D --> E{"Você<br>aprova?"}
-    E -- "Sim" --> F["Envio do<br>seu e-mail"]
-    E -- "Mudar" --> D
-    F --> G["Respostas<br>na planilha"]
-    G --> H["Entrevista,<br>bolsa e visto"]
-```
+<img src="./docs/como-funciona.svg" alt="1: Você conta, CV ou poucas palavras. 2: Universidades, as 50 melhores da área. 3: Professores, e-mail na página oficial. 4: Textos, CV, carta e e-mails. 5: Você aprova, nada sai sem o seu sim. 6: Envio, do seu próprio e-mail. 7: Respostas, planilha sempre em dia. 8: Entrevista, treino, bolsa e visto" width="100%">
 
 | | A IA faz | Com qual cuidado |
 |:-:|---|---|
@@ -191,7 +181,7 @@ Oi, eu sou o **Jonathan Tsen**. Se a skill te ajudar, deixa uma ⭐ e me conta c
 </a>
 
 **[System Design Interviewer](https://systemdesigncall.com/)**: pare de travar em entrevistas de system design.<br>
-Aprenda com um curso grátis e treine em voz alta com um entrevistador de IA que vê seu quadro e te dá uma nota.
+Aprenda com um curso grátis e treine em voz alta com um entrevistador de IA que vê seu quadro.
 
 **[Experimentar →](https://systemdesigncall.com/)**
 
