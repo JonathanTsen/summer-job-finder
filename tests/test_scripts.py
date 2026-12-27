@@ -2,6 +2,7 @@ import csv
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -72,6 +73,27 @@ class Tracker(unittest.TestCase):
         self.add({**self.full, "status": "do_not_contact"})
         self.assertEqual(self.rows()[0]["status"], "do_not_contact")
 
+    def test_formula_from_a_page_stays_text(self):
+        self.add({**self.full, "hook": '=HYPERLINK("http://evil")'})
+        self.assertTrue(self.rows()[0]["hook"].startswith("'="))
+        self.add(self.full)
+        self.add({**self.full, "hook": "-x"})
+        self.add({**self.full, "hook": "", "notes": "n"})
+        self.assertEqual(self.rows()[0]["hook"], "'-x")
+
+    def test_never_overwrites_other_files(self):
+        for name in ("mine.csv", "notes.txt"):
+            path = os.path.join(self.tmp.name, name)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("a,b\n1,2\n")
+            src = os.path.join(self.tmp.name, "x.json")
+            with open(src, "w", encoding="utf-8") as f:
+                f.write("[]")
+            self.assertNotEqual(run("tracker.py", "add", path, "--json", src).returncode, 0)
+            self.assertNotEqual(run("make_pdf.py", src, path).returncode, 0)
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "a,b\n1,2\n")
+
     def test_do_not_contact(self):
         self.add(self.full)
         run("tracker.py", "status", self.sheet, "z@example.edu", "do_not_contact")
@@ -100,6 +122,22 @@ class Pdf(unittest.TestCase):
             r, data = self.make(text)
             self.assertNotEqual(r.returncode, 0)
             self.assertEqual(data, b"")
+
+
+class Privacy(unittest.TestCase):
+    """The promise in references/privacy.md: the scripts talk to the ranking, OpenAlex and the person's mail provider only."""
+
+    def test_known_hosts_only(self):
+        allowed = re.compile(r"(^|\.)(shanghairanking\.com|openalex\.org)$")
+        pages = re.compile(r"(^|\.)(google\.com|yahoo\.com|aol\.com|apple\.com|fastmail\.com|live\.com|office\.com)$")
+        for name in sorted(os.listdir(SCRIPTS)):
+            if name.endswith(".py"):
+                with open(os.path.join(SCRIPTS, name), encoding="utf-8") as f:
+                    text = f.read()
+                for host in re.findall(r"https?://([\w.-]+)", text):
+                    self.assertTrue(allowed.search(host) or name == "mailer.py" and pages.search(host), (name, host))
+                if name in ("tracker.py", "make_pdf.py"):
+                    self.assertIsNone(re.search(r"import (urllib|socket|http|smtplib|imaplib|subprocess)", text), name)
 
 
 class Skill(unittest.TestCase):

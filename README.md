@@ -71,6 +71,11 @@ No Claude Code, `/summer-job-finder`. No Codex, `$summer-job-finder`. Ou peça d
 
 > Faço psicologia, 3º ano, trabalhei na clínica-escola. Quero Canadá ou Portugal.
 
+## Segurança
+
+Seus arquivos e a senha ficam no seu computador, e a skill não tem servidor nem rastreador. A conversa com a IA passa pela
+empresa que a oferece (Anthropic ou OpenAI). Veja o que sai, para onde e como apagar tudo em [Segurança e privacidade](./skills/summer-job-finder/references/privacy.md).
+
 ## Fontes dos dados
 
 - Ranking: [ShanghaiRanking por área](https://www.shanghairanking.com/rankings/gras). QS, THE e outros por busca na web.

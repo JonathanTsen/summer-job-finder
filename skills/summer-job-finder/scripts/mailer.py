@@ -99,6 +99,24 @@ def write_private(path, data):
         json.dump(data, f)
 
 
+def dpapi(data, protect):
+    """Windows' own encryption: only this Windows user, on this computer, can read it back."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("data", ctypes.POINTER(ctypes.c_char))]
+
+    buf = ctypes.create_string_buffer(data, len(data))
+    src, dst = Blob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char))), Blob()
+    call = ctypes.windll.crypt32.CryptProtectData if protect else ctypes.windll.crypt32.CryptUnprotectData
+    if not call(ctypes.byref(src), None, None, None, None, 1, ctypes.byref(dst)):
+        raise OSError("Windows could not protect the password")
+    out = ctypes.string_at(dst.data, dst.size)
+    ctypes.windll.kernel32.LocalFree(ctypes.cast(dst.data, ctypes.c_void_p))
+    return out
+
+
 def store_password(me, password):
     """macOS Keychain when there is one. Returns False if it has to go in the private file."""
     if sys.platform != "darwin" or os.environ.get("SUMMER_JOB_CONFIG"):
@@ -122,8 +140,11 @@ def load_account(me):
                  f'  python3 "{os.path.abspath(__file__)}" login {me} --window')
     with open(account_file(me), encoding="utf-8") as f:
         acc = json.load(f)
-    acc["password"] = acc.get("password") or read_keychain(me)
-    if not acc["password"]:
+    if acc.get("protected"):
+        acc["password"] = dpapi(base64.b64decode(acc.pop("protected")), False).decode()
+    if not acc.get("password") and sys.platform == "darwin":
+        acc["password"] = read_keychain(me)
+    if not acc.get("password"):
         sys.exit("The saved password was not found. Run login again.")
     return acc
 
@@ -193,6 +214,19 @@ TEXTS = {
                 "Prefer no password? Click \"Use my browser instead\": emails are sent from your account, already open there.",
     },
 }
+CONFIRM = {
+    "pt": {"title": "Confirmar envio", "yes": "Enviar", "no": "Não enviar", "word": "ENVIAR",
+           "type": "Escreva ENVIAR para confirmar:",
+           "text": "Enviar {n} e-mail(s) pela conta {me}?\nAnexo: {files}"},
+    "en": {"title": "Confirm sending", "yes": "Send", "no": "Do not send", "word": "SEND",
+           "type": "Type SEND to confirm:", "text": "Send {n} email(s) from {me}?\nAttachment: {files}"},
+}
+MAC_CONFIRM = """on run argv
+activate
+set r to display dialog (item 1 of argv) buttons {item 2 of argv, item 4 of argv} default button (item 2 of argv) with title (item 5 of argv) giving up after 540
+if gave up of r then return "closed"
+return button returned of r
+end run"""
 MAC_WINDOW = """on run argv
 activate
 set b to {item 2 of argv, item 4 of argv}
@@ -206,30 +240,31 @@ Add-Type -AssemblyName System.Windows.Forms
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $a = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:SJ_WINDOW)) | ConvertFrom-Json
 $f = New-Object Windows.Forms.Form -Property @{Text=$a[4]; Width=560; Height=480; StartPosition='CenterScreen'; TopMost=$true}
-$l = New-Object Windows.Forms.Label -Property @{Text=$a[0]; Left=16; Top=16; Width=510; Height=330}
-$t = New-Object Windows.Forms.TextBox -Property @{Left=16; Top=355; Width=510; UseSystemPasswordChar=$true}
-$f.Controls.AddRange(@($l, $t))
+$l = New-Object Windows.Forms.Label -Property @{Text=$a[0]; Left=16; Top=16; Width=510; Height=330; AutoEllipsis=$true}
+if ($a[5]) { $t = New-Object Windows.Forms.TextBox -Property @{Left=16; Top=355; Width=510; UseSystemPasswordChar=$true}
+$f.Controls.Add($t) }
+$f.Controls.Add($l)
 $script:hit = 'closed'; $x = 16
 foreach ($n in $a[1..3]) { if ($n) {
   $b = New-Object Windows.Forms.Button -Property @{Text=$n; Left=$x; Top=390; Width=165; Height=32}
   $b.Add_Click({ $script:hit = $this.Text; $f.Close() }); $f.Controls.Add($b); $x += 172
-  if ($n -eq $a[3]) { $f.AcceptButton = $b } } }
+  if ($n -eq $a[3] -and $a[5]) { $f.AcceptButton = $b } } }
 [void]$f.ShowDialog()
 [Console]::Out.Write($script:hit + "`n" + $t.Text)
 """
 
 
-def show_window(args):
+def show_window(args, field=True):
     """Shows one window. Returns (button, text typed); the button is '' when it was closed."""
     text, browser, page, ok, title = args
     env = None
     if sys.platform == "darwin":
-        cmd = ["osascript", "-e", MAC_WINDOW, *args]
+        cmd = ["osascript", "-e", MAC_WINDOW if field else MAC_CONFIRM, *args]
     elif os.name == "nt":
         cmd = ["powershell", "-NoProfile", "-STA", "-Command", WINDOWS_WINDOW]
-        env = {**os.environ, "SJ_WINDOW": base64.b64encode(json.dumps(args).encode()).decode()}
+        env = {**os.environ, "SJ_WINDOW": base64.b64encode(json.dumps([*args, field]).encode()).decode()}
     else:
-        cmd = ["zenity", "--entry", "--hide-text", "--title", title, "--text", text, "--ok-label", ok,
+        cmd = ["zenity", *(["--entry", "--hide-text"] if field else ["--question", "--no-markup"]), "--title", title, "--text", text, "--ok-label", ok,
                "--extra-button", browser] + (["--extra-button", page] if page else [])
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env, timeout=560)
@@ -298,6 +333,9 @@ def login(a):
     if store_password(a.address, password):
         del acc["password"]
         where = "the macOS Keychain"
+    elif os.name == "nt":
+        acc["protected"] = base64.b64encode(dpapi(acc.pop("password").encode(), True)).decode()
+        where = "this computer, encrypted by Windows for your user"
     else:
         where = f"{account_file(a.address)} (readable only by you)"
     write_private(account_file(a.address), acc)
@@ -318,7 +356,7 @@ def read_email(path, base):
         fields[k.strip().lower()] = v.strip()
     files = [os.path.normpath(os.path.join(base, os.path.expanduser(p.strip())))
              for p in fields.get("attachments", "").split(",") if p.strip()]
-    return {"path": path, "to": fields.get("to", ""), "subject": fields.get("subject", ""), "attachments": files,
+    return {"path": path, "base": os.path.realpath(base), "to": fields.get("to", ""), "subject": fields.get("subject", ""), "attachments": files,
             "followup": fields.get("type", "").lower() == "follow-up", "body": body.strip() + "\n"}
 
 
@@ -344,7 +382,9 @@ def email_problems(m, r):
     if r["name"] and r["name"].split()[-1].lower() not in m["body"].lower():
         out.append(f"the text does not mention {r['name'].split()[-1]}: wrong professor?")
     for p in m["attachments"]:
-        if not os.path.isfile(p):
+        if not os.path.realpath(p).startswith(m["base"] + os.sep) or not p.lower().endswith((".pdf", ".doc", ".docx")):
+            out.append(f"only PDF or Word files inside the summer job folder can be attached: {p}")
+        elif not os.path.isfile(p):
             out.append(f"attachment not found: {p}")
         elif p.lower().endswith(".pdf"):
             with open(p, "rb") as f:
@@ -442,9 +482,23 @@ def today():
     return datetime.date.today().isoformat()
 
 
+def person_confirms(batch, rows, me, lang):
+    """The last word belongs to a human: a window on their screen, or a typed answer in their own terminal."""
+    names = [f"{rows[m['to'].lower()]['name']} <{m['to']}>" for m in batch]
+    files = sorted({os.path.basename(p) for m in batch for p in m["attachments"]})
+    t = CONFIRM[lang]
+    text = t["text"].format(n=len(batch), me=me, files=", ".join(files) or "-") + "\n\n" + "\n".join(names)
+    if sys.stdin.isatty():
+        print(text)
+        return input(f"{t['type']} ").strip().upper() == t["word"]
+    return show_window([text, t["no"], "", t["yes"], t["title"]], field=False)[0] == t["yes"]
+
+
 def send(a):
-    batch, _ = checked_batch(a)
+    batch, everyone = checked_batch(a)
     require_approval(a, batch)
+    if not person_confirms(batch, everyone, a.me, a.lang):
+        sys.exit("The person did not confirm in the window. Nothing was sent. Ask what they want to change.")
     acc = load_account(a.me)
     print("Looking at the mailbox first, for replies and emails already sent.", flush=True)
     sync_mailbox(a.sheet, acc)
@@ -571,6 +625,7 @@ def text_of(msg):
             body = html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(style|script).*?</\1>", "", body)))
     except (LookupError, KeyError, ValueError):
         body = "(could not read the text)"
+    body = "".join(ch for ch in body if ch in "\n\t" or ch.isprintable())
     body = re.split(r"\n\s*(?:On .{5,200}wrote:|Em .{5,200}escreveu:|-{3,} ?Original)", body, maxsplit=1, flags=re.S)[0]
     return re.sub(r"\n\s*\n+", "\n\n", body).strip()[:2000]
 
@@ -733,6 +788,8 @@ def main():
             p.add_argument("files", nargs="+")
         if name in ("drafts", "send", "sync"):
             p.add_argument("--me", required=True)
+        if name == "send":
+            p.add_argument("--lang", choices=CONFIRM, default="pt", help="language of the confirmation window")
         if name in ("send", "compose"):
             p.add_argument("--approved", required=True, help="code printed by preview, after the person said yes")
             p.add_argument("--any-time", action="store_true", help="ignore the professor's business hours")

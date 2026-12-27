@@ -40,6 +40,9 @@ class Base(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = tmp.name
+        p = mock.patch.object(mailer, "person_confirms", return_value=True)
+        self.confirm = p.start()
+        self.addCleanup(p.stop)
         self.sheet = os.path.join(self.dir, "contacts.csv")
         self.tag = uuid.uuid4().hex[:6]
         with open(os.path.join(self.dir, "cv.pdf"), "wb") as f:
@@ -81,6 +84,38 @@ class Offline(Base):
         out, _ = cli("preview", self.sheet, self.files[0])
         self.assertIn("wrong professor", out)
         self.assertIn("attachment not found", out)
+
+    def test_only_files_of_this_folder(self):
+        with tempfile.TemporaryDirectory() as other:
+            secret = os.path.join(other, "secret.pdf")
+            with open(secret, "wb") as f:
+                f.write(b"%PDF-1.4 /Page %%EOF")
+            with open(self.files[0], encoding="utf-8") as f:
+                text = f.read()
+            for path in (secret, "contacts.csv", "../x.pdf"):
+                with open(self.files[0], "w", encoding="utf-8") as f:
+                    f.write(text.replace("cv.pdf", path))
+                self.assertIn("inside the summer job folder", cli("preview", self.sheet, self.files[0])[0])
+
+    def test_nothing_goes_out_without_the_window(self):
+        self.confirm.return_value = False
+        with mock.patch.object(mailer, "load_account", side_effect=AssertionError("must not get here")):
+            _, err = cli("send", self.sheet, *self.files, "--me", "x@gmail.com", "--approved", self.code(*self.files))
+        self.assertIn("did not confirm", err)
+
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def test_windows_password_and_window(self):
+        secret = mailer.dpapi("sênha 1".encode(), True)
+        self.assertNotIn(b"nha 1", secret)
+        self.assertEqual(mailer.dpapi(secret, False).decode(), "sênha 1")
+        # the real window, with a timer that types and clicks
+        click = ("$k = New-Object Windows.Forms.Timer -Property @{Interval=1500}; $k.Add_Tick({ $k.Stop(); "
+                 "if ($a[5]) { $t.Text = 'abç' }; "
+                 "($f.Controls | Where-Object { $_.Text -eq $a[3] }).PerformClick() }); $k.Start()\n[void]$f.ShowDialog()")
+        script = mailer.WINDOWS_WINDOW.replace("[void]$f.ShowDialog()", click)
+        with mock.patch.object(mailer, "WINDOWS_WINDOW", script):
+            self.assertEqual(mailer.show_window(["Olá\nção", "Não", "Página", "Conectar", "T"]), ("Conectar", "abç"))
+            self.assertEqual(mailer.show_window(["Olá", "Não", "", "Enviar", "T"], field=False)[0], "Enviar")
 
     def test_broken_pdf(self):
         with open(os.path.join(self.dir, "cv.pdf"), "wb") as f:

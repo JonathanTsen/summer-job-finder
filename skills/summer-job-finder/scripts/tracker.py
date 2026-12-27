@@ -29,18 +29,33 @@ EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 
 
 def load(path):
+    if not path.lower().endswith(".csv"):
+        sys.exit("The sheet must be a .csv file")
     if not os.path.exists(path):
         return []
     with open(path, newline="", encoding="utf-8-sig") as f:
-        return [{k: (r.get(k) or "") for k in FIELDS} for r in csv.DictReader(f)]
+        reader = csv.DictReader(f)
+        if not {"name", "email", "status"} <= set(reader.fieldnames or []):
+            sys.exit(f"{path} is not a contact sheet of this skill. It was left as it is.")
+        return [{k: unguard(r.get(k) or "") for k in FIELDS} for r in reader]
+
+
+def guard(text):
+    """Text copied from a web page must not become a formula when the sheet is opened in Excel."""
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+def unguard(text):
+    return text[1:] if text[:1] == "'" and text[1:2] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
 def save(path, rows):
     tmp = path + ".tmp"
-    with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # readable only by this user
+    with os.fdopen(fd, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, FIELDS)
         w.writeheader()
-        w.writerows(rows)
+        w.writerows({k: guard(v) for k, v in r.items()} for r in rows)
     os.replace(tmp, path)
 
 

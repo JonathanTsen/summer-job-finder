@@ -6,6 +6,7 @@
 Supports: "# Name", a contact line under it, "## Section", "### Role | dates", "- bullets", **bold**, links, paragraphs.
 Western European letters only. Other alphabets: use a word processor or the browser's "Save as PDF".
 """
+import os
 import re
 import sys
 import unicodedata
@@ -158,6 +159,13 @@ def pdf(pages):
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
+    target = sys.argv[2]
+    if not target.lower().endswith(".pdf"):
+        sys.exit("The result must be a .pdf file")
+    if os.path.exists(target):
+        with open(target, "rb") as f:
+            if f.read(5) != b"%PDF-":
+                sys.exit(f"{target} exists and is not a PDF. It was left as it is.")
     with open(sys.argv[1], encoding="utf-8") as f:
         md = unicodedata.normalize("NFC", f.read())
     gaps = re.findall(r"\[[^\]\n]*\](?!\()", md)

@@ -68,7 +68,11 @@ one email to it, so they see how it arrives.
 python3 SKILL_DIR/scripts/mailer.py send contacts.csv emails/a.md emails/b.md --me person@gmail.com --approved CODE
 ```
 
-It checks replies first, waits 1-2 minutes between emails, and updates the sheet after each one. Ten emails take about 15
+A window opens on their screen with the recipients and the attachment, and nothing goes out until they click **Enviar**.
+Tell them it is coming. Never click it for them, and never look for a way around it. Use `--lang en` when they do not read
+Portuguese. If they do not confirm, ask what to change.
+
+After that it checks replies first, waits 1-2 minutes between emails, and updates the sheet after each one. Ten emails take about 15
 minutes, so run it in the background if you can. Those outside the professor's business hours stay unsent: tell the
 person when to run again. The same approval does not cover a smaller batch, so preview the rest and ask again.
 Use `--any-time` only if the person asks.
