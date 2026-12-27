@@ -244,6 +244,31 @@ class Server(Base):
         self.assertEqual([r["status"] for r in tracker.load(self.sheet)], ["replied", "sent", "bounced"])
         self.assertIn("0 new event(s)", self.sync())
 
+    def test_large_batch_over_two_days(self):
+        rows = tracker.load(self.sheet)
+        for i in range(3, 45):
+            self.names.append(f"Prof Number{i}")
+            self.mails.append(f"p{i}-{self.tag}@uni.test")
+            rows.append({**rows[0], "name": self.names[i], "email": self.mails[i]})
+        tracker.save(self.sheet, rows)
+        files = [self.write(i) for i in range(45)]
+        out, _ = self.send(*files)
+        self.assertIn("30 sent, 15 not sent", out)
+        self.assertEqual(out.count("daily limit of 30 reached"), 15)
+        yesterday = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+        for i in range(30):
+            mailer.update(self.sheet, self.mails[i], lambda r: r.update(sent_on=yesterday))
+        self.assertIn("15 sent, 0 not sent", self.send(*files[30:])[0])
+        for i in range(0, 40, 4):
+            self.answer(self.mails[i], "Re: x", f"Answer {i}")
+        self.assertIn("10 new event(s)", self.sync())
+        self.assertEqual([r["status"] for r in tracker.load(self.sheet)],
+                         ["replied" if i < 40 and i % 4 == 0 else "sent" for i in range(45)])
+        for m in self.mails:  # each professor got exactly one
+            c = mailer.imap_open({**self.acc, "user": m})
+            self.assertEqual(c.select("INBOX")[1], [b"1"])
+            c.logout()
+
     def test_followup_threads_and_stops_after_reply(self):
         self.send(self.files[0], self.files[1])
         old = (datetime.date.today() - datetime.timedelta(days=20)).isoformat()
