@@ -1,0 +1,614 @@
+#!/usr/bin/env python3
+"""Send approved emails from the person's own mailbox and follow the replies. The contact sheet is updated each time.
+
+  mailer.py providers
+  mailer.py login ME                          the PERSON runs this in their own terminal; the password is typed there
+  mailer.py preview contacts.csv FILE...      shows the exact batch and prints its approval code
+  mailer.py drafts  contacts.csv FILE... --me ME                 puts them in the mailbox's Drafts
+  mailer.py send    contacts.csv FILE... --me ME --approved CODE
+  mailer.py compose contacts.csv FILE --service gmail|outlook|office365 --approved CODE     for the browser route
+  mailer.py sync    contacts.csv --me ME      finds what was sent, replies, automatic answers and bounces
+
+Email file:   To: / Subject: / Attachments: (comma separated, relative to the sheet) / optional "Type: follow-up",
+a blank line, then the body. Standard library only.
+"""
+import argparse
+import datetime
+import email
+import email.policy
+import email.utils
+import getpass
+import hashlib
+import html
+import imaplib
+import json
+import mimetypes
+import os
+import random
+import re
+import smtplib
+import ssl
+import subprocess
+import sys
+import time
+import urllib.parse
+import zoneinfo
+from email.message import EmailMessage
+
+import tracker
+
+CONFIG = os.path.expanduser(os.environ.get("SUMMER_JOB_CONFIG", "~/.config/summer-job-finder"))
+SERVICE = "summer-job-finder"
+# imap, smtp, and what kind of password works
+PROVIDERS = {
+    "gmail": ("imap.gmail.com:993", "smtp.gmail.com:465",
+              "App password (needs 2-Step Verification): https://myaccount.google.com/apppasswords"),
+    "yahoo": ("imap.mail.yahoo.com:993", "smtp.mail.yahoo.com:465",
+              "App password: Yahoo account > Security > Generate app password"),
+    "aol": ("imap.aol.com:993", "smtp.aol.com:465", "App password: AOL account > Security"),
+    "icloud": ("imap.mail.me.com:993", "smtp.mail.me.com:587",
+               "App-specific password: https://account.apple.com > Sign-In and Security"),
+    "zoho": ("imap.zoho.com:993", "smtp.zoho.com:465", "Turn IMAP on in Zoho Mail settings; app password if 2FA is on"),
+    "fastmail": ("imap.fastmail.com:993", "smtp.fastmail.com:465", "App password: Settings > Privacy & Security"),
+    "gmx": ("imap.gmx.com:993", "mail.gmx.com:465", "Turn IMAP on in GMX settings first"),
+    "uol": ("imap.uol.com.br:993", "smtps.uol.com.br:465", "Mailbox password; IMAP may need turning on"),
+    "bol": ("imap.bol.com.br:993", "smtps.bol.com.br:465", "Mailbox password; IMAP may need turning on"),
+    "terra": ("imap.terra.com.br:993", "smtp.terra.com.br:465", "Mailbox password; IMAP may need turning on"),
+}
+DOMAINS = {"gmail.com": "gmail", "googlemail.com": "gmail", "aol.com": "aol", "icloud.com": "icloud", "me.com": "icloud",
+           "mac.com": "icloud", "zoho.com": "zoho", "zohomail.com": "zoho", "fastmail.com": "fastmail", "gmx.com": "gmx",
+           "uol.com.br": "uol", "bol.com.br": "bol", "terra.com.br": "terra", "ymail.com": "yahoo",
+           "rocketmail.com": "yahoo"}
+BROWSER_ONLY = re.compile(r"^(outlook|hotmail|live|msn)\.|^(proton\.me|protonmail\.com|pm\.me|tuta\.com)$")
+COMPOSE = {
+    "gmail": ("https://mail.google.com/mail/?view=cm&fs=1&", {"to": "to", "su": "subject", "body": "body"}),
+    "outlook": ("https://outlook.live.com/mail/0/deeplink/compose?", {"to": "to", "subject": "subject", "body": "body"}),
+    "office365": ("https://outlook.office.com/mail/deeplink/compose?",
+                  {"to": "to", "subject": "subject", "body": "body"}),
+}
+MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+FOLLOWUP_DAYS = 14
+
+
+# ---------- account ----------
+
+def provider_for(address):
+    domain = address.rsplit("@", 1)[-1].lower()
+    if BROWSER_ONLY.search(domain):
+        sys.exit(f"{domain} does not accept password access from scripts. Use the browser route (references/sending.md).")
+    if domain.startswith("yahoo."):
+        return "yahoo"
+    if domain in DOMAINS:
+        return DOMAINS[domain]
+    sys.exit(f"Unknown provider for {domain}. A Google Workspace address: --provider gmail. A Microsoft 365 address: "
+             "use the browser route. Another host: --imap host:993 --smtp host:465")
+
+
+def account_file(me):
+    return os.path.join(CONFIG, re.sub(r"[^\w.@+-]", "_", me.lower()) + ".json")
+
+
+def write_private(path, data):
+    os.makedirs(CONFIG, mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+
+
+def store_password(me, password):
+    """macOS Keychain when there is one. Returns False if it has to go in the private file."""
+    if sys.platform != "darwin" or os.environ.get("SUMMER_JOB_CONFIG"):
+        return False
+    quoted = password.replace("\\", "\\\\").replace('"', '\\"')
+    # Through stdin, so the password never shows in the process list.
+    r = subprocess.run(["security", "-i"], input=f'add-generic-password -U -s {SERVICE} -a "{me}" -w "{quoted}"\n',
+                       text=True, capture_output=True)
+    return r.returncode == 0 and read_keychain(me) == password
+
+
+def read_keychain(me):
+    r = subprocess.run(["security", "find-generic-password", "-s", SERVICE, "-a", me, "-w"], text=True,
+                       capture_output=True)
+    return r.stdout.rstrip("\n") if r.returncode == 0 else None
+
+
+def load_account(me):
+    if not os.path.exists(account_file(me)):
+        sys.exit(f"{me} is not connected. The person runs in their own terminal:\n"
+                 f'  python3 "{os.path.abspath(__file__)}" login {me}')
+    with open(account_file(me), encoding="utf-8") as f:
+        acc = json.load(f)
+    acc["password"] = acc.get("password") or read_keychain(me)
+    if not acc["password"]:
+        sys.exit("The saved password was not found. Run login again.")
+    return acc
+
+
+def host_port(text):
+    host, _, port = text.rpartition(":")
+    return host, int(port)
+
+
+def imap_open(acc):
+    host, port = host_port(acc["imap"])
+    c = imaplib.IMAP4_SSL(host, port, ssl_context=ssl.create_default_context(), timeout=40)
+    c.login(acc["user"], acc["password"])
+    return c
+
+
+def smtp_open(acc):
+    host, port = host_port(acc["smtp"])
+    ctx = ssl.create_default_context()
+    if port == 465 or acc.get("smtp_ssl"):
+        c = smtplib.SMTP_SSL(host, port, context=ctx, timeout=40)
+    else:
+        c = smtplib.SMTP(host, port, timeout=40)
+        c.starttls(context=ctx)
+    c.login(acc["user"], acc["password"])
+    return c
+
+
+def login(a):
+    if a.imap and a.smtp:
+        imap, smtp, hint = a.imap, a.smtp, "Password for this mailbox"
+    else:
+        imap, smtp, hint = PROVIDERS[a.provider or provider_for(a.address)]
+    if not sys.stdin.isatty():
+        sys.exit("Run this in your own terminal, so the password is typed there and not in a chat.")
+    print(hint)
+    password = getpass.getpass(f"Password for {a.address} (nothing shows while you type): ").strip()
+    if imap.startswith(("imap.gmail", "imap.mail.")):
+        password = password.replace(" ", "")
+    acc = {"user": a.address, "name": a.name or "", "imap": imap, "smtp": smtp, "password": password}
+    try:
+        imap_open(acc).logout()
+        smtp_open(acc).quit()
+    except (imaplib.IMAP4.error, smtplib.SMTPException, OSError) as e:
+        sys.exit(f"Could not connect: {e}\nNothing was saved. {hint}")
+    if store_password(a.address, password):
+        del acc["password"]
+        where = "the macOS Keychain"
+    else:
+        where = f"{account_file(a.address)} (readable only by you)"
+    write_private(account_file(a.address), acc)
+    print(f"Connected. Password saved in {where}.")
+
+
+# ---------- email files ----------
+
+def read_email(path, base):
+    with open(path, encoding="utf-8") as f:
+        text = f.read().replace("\r\n", "\n").lstrip()
+    head, _, body = text.partition("\n\n")
+    fields = {}
+    for line in head.split("\n"):
+        k, sep, v = line.replace("**", "").partition(":")
+        if not sep or k.strip().lower() not in ("to", "subject", "attachments", "type"):
+            sys.exit(f"{path}: unexpected header line: {line!r}")
+        fields[k.strip().lower()] = v.strip()
+    files = [os.path.normpath(os.path.join(base, os.path.expanduser(p.strip())))
+             for p in fields.get("attachments", "").split(",") if p.strip()]
+    return {"path": path, "to": fields.get("to", ""), "subject": fields.get("subject", ""), "attachments": files,
+            "followup": fields.get("type", "").lower() == "follow-up", "body": body.strip() + "\n"}
+
+
+def email_problems(m, r):
+    out = []
+    if r is None:
+        return ["the recipient is not in the sheet"]
+    if r["sending"]:
+        out.append(f"a send started at {r['sending']} and was not confirmed: run sync, or look in Sent, then unlock")
+    if m["followup"]:
+        if r["status"] != "sent":
+            out.append(f"follow-up not allowed, status is '{r['status']}'")
+        elif (datetime.date.today() - datetime.date.fromisoformat(r["sent_on"])).days < FOLLOWUP_DAYS:
+            out.append(f"follow-up too early, first email went out on {r['sent_on']}")
+    elif r["status"] != "to_send":
+        out.append(f"already handled, status is '{r['status']}'")
+    if not r["timezone"]:
+        out.append("no timezone in the sheet")
+    if not m["subject"] or "\n" in m["subject"]:
+        out.append("no subject")
+    if re.search(r"\[[^\]\n]*\]", m["subject"] + m["body"]):
+        out.append("a [placeholder] is still in the text")
+    if r["name"] and r["name"].split()[-1].lower() not in m["body"].lower():
+        out.append(f"the text does not mention {r['name'].split()[-1]}: wrong professor?")
+    for p in m["attachments"]:
+        if not os.path.isfile(p):
+            out.append(f"attachment not found: {p}")
+        elif p.lower().endswith(".pdf"):
+            with open(p, "rb") as f:
+                data = f.read()
+            if not data.startswith(b"%PDF-") or b"%%EOF" not in data[-2048:] or b"/Page" not in data and b"/ObjStm" not in data:
+                out.append(f"attachment is not a working PDF: {p}")
+    if not m["followup"] and not m["attachments"]:
+        out.append("no attachment (the CV)")
+    return out
+
+
+def load_batch(a):
+    rows = {r["email"].lower(): r for r in tracker.load(a.sheet) if r["email"]}
+    base = os.path.dirname(os.path.abspath(a.sheet))
+    batch = [read_email(p, base) for p in a.files]
+    bad = [(m["path"], p) for m in batch for p in email_problems(m, rows.get(m["to"].lower()))]
+    seen = set()
+    for m in batch:
+        if m["to"].lower() in seen:
+            bad.append((m["path"], "same recipient twice in this batch"))
+        seen.add(m["to"].lower())
+    return batch, rows, bad
+
+
+def approval(batch):
+    h = hashlib.sha256()
+    for m in sorted(batch, key=lambda m: m["to"].lower()):
+        h.update(json.dumps([m["to"].lower(), m["subject"], m["body"], m["followup"]]).encode())
+        for p in m["attachments"]:
+            with open(p, "rb") as f:
+                h.update(os.path.basename(p).encode() + hashlib.sha256(f.read()).digest())
+    return h.hexdigest()[:10]
+
+
+def checked_batch(a):
+    batch, rows, bad = load_batch(a)
+    if bad:
+        for path, p in bad:
+            print(f"{path}: {p}")
+        sys.exit("Nothing was done. Fix the points above.")
+    return batch, rows
+
+
+def require_approval(a, batch, everything=None):
+    if approval(everything or batch) != a.approved:
+        sys.exit("The approval code does not match: the batch is not the one the person approved. Run preview again.")
+
+
+def local_time(r):
+    """(may send now?, text) for the professor's local clock."""
+    try:
+        now = datetime.datetime.now(zoneinfo.ZoneInfo(r["timezone"]))
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+        return False, f"unknown timezone {r['timezone']!r}"
+    return now.weekday() < 5 and 8 <= now.hour < 18, now.strftime("%a %H:%M there")
+
+
+def preview(a):
+    batch, rows = checked_batch(a)
+    for i, m in enumerate(batch, 1):
+        r = rows[m["to"].lower()]
+        names = ", ".join(os.path.basename(p) for p in m["attachments"]) or "none"
+        print(f"=== {i}/{len(batch)} {'FOLLOW-UP ' if m['followup'] else ''}to {r['name']}, {r['university']} <{m['to']}>"
+              f" ({local_time(r)[1]})\nSubject: {m['subject']}\nAttachments: {names}\n\n{m['body']}")
+    print(f"{len(batch)} email(s). Approval code: {approval(batch)}")
+
+
+def build(acc, m, r):
+    msg = EmailMessage(policy=email.policy.SMTP)
+    msg["From"] = email.utils.formataddr((acc["name"], acc["user"]))
+    msg["To"] = m["to"]
+    msg["Subject"] = m["subject"]
+    msg["Date"] = email.utils.localtime()
+    msg["Message-ID"] = email.utils.make_msgid(domain=acc["user"].rsplit("@", 1)[-1])
+    if m["followup"] and r["message_id"]:
+        msg["In-Reply-To"] = msg["References"] = r["message_id"]
+    msg.set_content(m["body"], cte="quoted-printable")
+    for p in m["attachments"]:
+        kind = (mimetypes.guess_type(p)[0] or "application/octet-stream").split("/")
+        with open(p, "rb") as f:
+            msg.add_attachment(f.read(), maintype=kind[0], subtype=kind[1], filename=os.path.basename(p))
+    return msg
+
+
+def update(sheet, address, change):
+    """Reload, change one contact and save, so edits made meanwhile are kept."""
+    rows = tracker.load(sheet)
+    r = tracker.find(rows, address)
+    change(r)
+    tracker.save(sheet, rows)
+    return r
+
+
+def today():
+    return datetime.date.today().isoformat()
+
+
+def send(a):
+    batch, _ = checked_batch(a)
+    require_approval(a, batch)
+    acc = load_account(a.me)
+    print("Looking at the mailbox first, for replies and emails already sent.", flush=True)
+    sync_mailbox(a.sheet, acc)
+    sent = 0
+    left = []
+    for m in batch:
+        rows = tracker.load(a.sheet)
+        r = tracker.find(rows, m["to"])
+        problem = email_problems(m, r)
+        ok, clock = local_time(r)
+        used = sum((x["sent_on"] == today()) + (x["followup_on"] == today()) for x in rows)
+        if problem:
+            left.append(f"{m['to']}: {problem[0]}")
+            continue
+        if not ok and not a.any_time:
+            left.append(f"{m['to']}: outside business hours ({clock})")
+            continue
+        if used >= a.max_per_day:
+            left.append(f"{m['to']}: daily limit of {a.max_per_day} reached")
+            continue
+        if sent:
+            time.sleep(random.uniform(a.delay, a.delay * 2))
+        msg = build(acc, m, r)
+        update(a.sheet, m["to"], lambda x: x.update(sending=datetime.datetime.now().isoformat(timespec="seconds")))
+        try:
+            with smtp_open(acc) as c:
+                c.send_message(msg)
+        except smtplib.SMTPRecipientsRefused as e:
+            reason = str(next(iter(e.recipients.values()), e))[:150]
+            update(a.sheet, m["to"], lambda x: (x.update(sending="", status="bounced"), tracker.add_note(x, reason)))
+            left.append(f"{m['to']}: address refused, {reason}")
+            continue
+        except (smtplib.SMTPResponseException, smtplib.SMTPNotSupportedError) as e:  # the server said no: nothing went out
+            update(a.sheet, m["to"], lambda x: x.update(sending=""))
+            left.append(f"{m['to']}: refused by the provider ({e}). STOPPED; do not insist today")
+            break
+        except (smtplib.SMTPException, OSError) as e:  # we cannot know: leave the mark
+            left.append(f"{m['to']}: connection lost ({e}). STOPPED; run sync to learn whether it went out")
+            break
+        update(a.sheet, m["to"], lambda x: tracker.mark_sent(x, today(), str(msg["Message-ID"])))
+        sent += 1
+        print(f"sent {sent}: {r['name']} <{m['to']}> ({clock})", flush=True)
+        keep_copy(acc, msg)
+    print(f"{sent} sent, {len(batch) - sent} not sent")
+    for x in left:
+        print("  not sent", x)
+
+
+# ---------- mailbox ----------
+
+def folders(c):
+    """Special folders by server flags, or by name where the server gives no flags."""
+    out = {}
+    guess = {"sent": r"sent|enviad", "drafts": r"draft|rascunho", "junk": r"spam|junk|lixo eletr"}
+    names = []
+    for line in c.list()[1]:
+        m = re.match(rb'\((.*?)\) (?:"[^"]*"|NIL) (.+)$', line if isinstance(line, bytes) else line[0])
+        if not m:
+            continue
+        flags, name = m[1].decode().lower(), m[2].decode()
+        name = name if name.startswith('"') else f'"{name}"'
+        names.append(name)
+        for key in ("all", "sent", "drafts", "junk"):
+            if "\\" + key in flags.split():
+                out[key] = name
+    for key, pat in guess.items():
+        named = [n for n in names if re.search(pat, n, re.I)]
+        if key not in out and named:
+            out[key] = named[0]
+    return out
+
+
+def keep_copy(acc, msg):
+    """Gmail files sent mail by itself; some other providers do not."""
+    try:
+        c = imap_open(acc)
+        sent = folders(c).get("sent")
+        if sent and "gmail" not in acc["imap"]:
+            time.sleep(2)
+            c.select(sent, readonly=True)
+            if not search(c, "HEADER", "Message-ID", quote(msg["Message-ID"])):
+                c.append(sent, "\\Seen", None, msg.as_bytes())
+        c.logout()
+    except (imaplib.IMAP4.error, OSError) as e:
+        print(f"  (sent, but no copy was saved in the Sent folder: {e})")
+
+
+def drafts(a):
+    batch, rows = checked_batch(a)
+    acc = load_account(a.me)
+    c = imap_open(acc)
+    box = folders(c).get("drafts")
+    if not box:
+        sys.exit("No Drafts folder found")
+    for m in batch:
+        ok, answer = c.append(box, "\\Draft", None, build(acc, m, rows[m["to"].lower()]).as_bytes())
+        if ok != "OK":
+            sys.exit(f"{m['to']}: the draft was refused: {answer}")
+        print("draft:", m["to"])
+    c.logout()
+    print("After the person sends them, run sync to update the sheet.")
+
+
+def quote(text):
+    return '"' + str(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def search(c, *criteria):
+    ok, data = c.search(None, *criteria)
+    return data[0].split() if ok == "OK" and data and data[0] else []
+
+
+def fetch(c, num):
+    ok, data = c.fetch(num, "(BODY.PEEK[])")  # PEEK: does not mark it as read
+    raw = next((d[1] for d in data or [] if isinstance(d, tuple)), None)
+    return email.message_from_bytes(raw, policy=email.policy.default) if raw else None
+
+
+def text_of(msg):
+    try:
+        part = msg.get_body(("plain", "html"))
+        body = part.get_content() if part else ""
+        if part is not None and part.get_content_type() == "text/html":
+            body = html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(style|script).*?</\1>", "", body)))
+    except (LookupError, KeyError, ValueError):
+        body = "(could not read the text)"
+    body = re.split(r"\n\s*(?:On .{5,200}wrote:|Em .{5,200}escreveu:|-{3,} ?Original)", body, maxsplit=1, flags=re.S)[0]
+    return re.sub(r"\n\s*\n+", "\n\n", body).strip()[:2000]
+
+
+def day_of(msg):
+    try:
+        return email.utils.parsedate_to_datetime(str(msg["Date"])).date().isoformat()
+    except (TypeError, ValueError):
+        return today()
+
+
+def is_auto(msg):
+    return (str(msg.get("Auto-Submitted", "no")).split(";")[0].strip().lower() != "no"
+            or bool(msg.get("X-Autoreply") or msg.get("X-Autorespond"))
+            or str(msg.get("Precedence", "")).lower() == "auto_reply"
+            or bool(re.match(r"(?i)\s*(automatic reply|auto[- ]?reply|out of (the )?office|resposta autom)",
+                             str(msg.get("Subject", "")))))
+
+
+def sync_mailbox(sheet, acc):
+    """Opens only messages from or to the contacts, answers to our emails, and delivery failure notices."""
+    c = imap_open(acc)
+    box = folders(c)
+    since = datetime.date.today() - datetime.timedelta(days=180)
+    since = f"{since.day:02d}-{MONTHS[since.month - 1]}-{since.year}"
+    people = [r for r in tracker.load(sheet) if r["email"] and r["status"] not in ("do_not_contact",)]
+    news = []
+
+    # 1. What went out, including drafts sent by hand and emails sent through the browser.
+    if box.get("sent") and c.select(box["sent"], readonly=True)[0] == "OK":
+        for r in people:
+            if r["status"] == "to_send" or r["sending"] or not r["message_id"]:
+                found = [fetch(c, n) for n in search(c, "SINCE", since, "TO", quote(r["email"]))]
+                found = [m for m in found if m]
+                if not found:
+                    continue
+
+                def change(x, found=found):
+                    first = found[0]
+                    if x["status"] == "to_send":
+                        tracker.mark_sent(x, day_of(first), str(first["Message-ID"] or ""))
+                        news.append(f"SENT {x['name']} <{x['email']}> on {x['sent_on']}")
+                    x["message_id"] = x["message_id"] or str(first["Message-ID"] or "")
+                    if x["status"] == "sent" and len(found) > 1 and x["sending"]:
+                        tracker.mark_sent(x, day_of(found[-1]))
+                        news.append(f"FOLLOW-UP SENT {x['name']} <{x['email']}> on {x['followup_on']}")
+                    elif x["status"] == "sent" and x["sending"] and x["sending"][:10] <= day_of(first):
+                        x["sending"] = ""
+                r.update(update(sheet, r["email"], change))
+
+    # 2. What came back.
+    places = [box.get("all") or "INBOX"] + ([box["junk"]] if box.get("junk") else [])
+    for place in places:
+        if c.select(place, readonly=True)[0] != "OK":
+            continue
+        # Read the failure notices once: searching inside their text is unreliable on several servers.
+        notices = {}
+        own = acc["user"].rsplit("@", 1)[-1]  # some servers only match whole addresses
+        for who in ("mailer-daemon", "postmaster", f"mailer-daemon@{own}", f"postmaster@{own}"):
+            for n in search(c, "SINCE", since, "FROM", quote(who)):
+                m = notices.get(n) or fetch(c, n)
+                if m:
+                    notices[n] = m
+        about = {n: " ".join([m.as_string()] + [str(p.get_payload(decode=True) or b"") for p in m.walk()]).lower()
+                 for n, m in notices.items()}
+        for r in people:
+            if r["status"] == "to_send":
+                continue
+            nums = set(search(c, "SINCE", since, "FROM", quote(r["email"])))
+            if r["message_id"]:  # answers from another address or from an assistant
+                nums |= set(search(c, "SINCE", since, "HEADER", "References", quote(r["message_id"])))
+                nums |= set(search(c, "SINCE", since, "HEADER", "In-Reply-To", quote(r["message_id"])))
+            failed = {n for n, text in about.items() if r["email"].lower() in text}
+            for num in sorted(nums | failed, key=int):
+                msg = notices.get(num) or fetch(c, num)
+                if msg is None:
+                    continue
+                sender = email.utils.parseaddr(str(msg["From"]))[1].lower()
+                mid = re.sub(r"\s", "", str(msg["Message-ID"] or f"{place}-{num.decode()}"))
+                if sender == acc["user"].lower() or mid in r["seen_ids"].split() or day_of(msg) < r["sent_on"]:
+                    continue
+                spam = " (in SPAM)" if place == box.get("junk") else ""
+                if num in failed:
+                    final = "action: delayed" not in about[num]
+                    kind = "BOUNCED" if final else "DELAYED"
+                elif is_auto(msg):
+                    kind = "AUTOMATIC ANSWER"
+                else:
+                    kind = "REPLY"
+
+                def change(x, kind=kind, msg=msg, mid=mid):
+                    x["seen_ids"] = (x["seen_ids"] + " " + mid).strip()
+                    if kind == "BOUNCED" and x["status"] in ("sent", "followed_up"):
+                        x["status"] = "bounced"
+                    elif kind == "REPLY":
+                        x["reply_on"] = day_of(msg)
+                        if x["status"] in ("sent", "followed_up"):
+                            x["status"] = "replied"
+                    else:
+                        tracker.add_note(x, f"{kind.lower()} {day_of(msg)}")
+                r.update(update(sheet, r["email"], change))
+                news.append(f"{kind}{spam} {r['name']}, {r['university']} (from {sender}, {day_of(msg)})\n"
+                            f"Subject: {msg['Subject']}\n{text_of(msg)}\n---")
+    c.logout()
+    for n in news:
+        print(n)
+    print(f"{len(news)} new event(s); sheet up to date", flush=True)
+
+
+def compose(a):
+    everything = [read_email(p, os.path.dirname(os.path.abspath(a.sheet))) for p in (a.batch or a.files)]
+    batch, rows = checked_batch(a)
+    if batch[0] not in everything:
+        sys.exit("This file is not part of the approved batch")
+    require_approval(a, batch, everything)
+    m = batch[0]
+    ok, clock = local_time(rows[m["to"].lower()])
+    if not ok and not a.any_time:
+        sys.exit(f"Outside the professor's business hours ({clock}). Nothing was started.")
+    base, names = COMPOSE[a.service]
+    update(a.sheet, m["to"], lambda x: x.update(sending=datetime.datetime.now().isoformat(timespec="seconds")))
+    print(base + urllib.parse.urlencode({k: m[v] for k, v in names.items()}, quote_via=urllib.parse.quote))
+    print("Attach:", ", ".join(m["attachments"]) or "nothing")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("providers")
+    p = sub.add_parser("login")
+    p.add_argument("address")
+    p.add_argument("--name", help="name shown to the professor")
+    p.add_argument("--provider", choices=PROVIDERS)
+    p.add_argument("--imap")
+    p.add_argument("--smtp")
+    for name in ("preview", "drafts", "send", "compose", "sync"):
+        p = sub.add_parser(name)
+        p.add_argument("sheet")
+        if name == "compose":
+            p.add_argument("files", nargs=1)
+            p.add_argument("--batch", nargs="+", help="all the files of the approved batch, when it had more than one")
+            p.add_argument("--service", choices=COMPOSE, required=True)
+        elif name != "sync":
+            p.add_argument("files", nargs="+")
+        if name in ("drafts", "send", "sync"):
+            p.add_argument("--me", required=True)
+        if name in ("send", "compose"):
+            p.add_argument("--approved", required=True, help="code printed by preview, after the person said yes")
+            p.add_argument("--any-time", action="store_true", help="ignore the professor's business hours")
+        if name == "send":
+            p.add_argument("--delay", type=float, default=60, help="seconds between emails (up to twice this)")
+            p.add_argument("--max-per-day", type=int, default=30)
+    a = ap.parse_args()
+    if a.cmd == "providers":
+        for k, v in PROVIDERS.items():
+            print(f"{k}: {v[2]}")
+        print("outlook, hotmail, live, msn, Microsoft 365, proton: browser route")
+        return
+    if a.cmd != "login" and not os.path.exists(a.sheet):
+        sys.exit(f"{a.sheet} does not exist")
+    if a.cmd == "sync":
+        sync_mailbox(a.sheet, load_account(a.me))
+    else:
+        {"login": login, "preview": preview, "drafts": drafts, "send": send, "compose": compose}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (imaplib.IMAP4.error, smtplib.SMTPAuthenticationError) as e:
+        sys.exit(f"The mailbox refused: {e}. If the password changed, run login again.")

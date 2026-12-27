@@ -1,0 +1,239 @@
+"""Mailer tests. The ones that need a mail server use GreenMail on this machine; nothing leaves it:
+
+  docker run -d --rm --name sj-mail -p 127.0.0.1:3465:3465 -p 127.0.0.1:3993:3993 greenmail/standalone:2.1.3
+  MAIL=1 python3 -m unittest tests/test_mailer.py
+"""
+import contextlib
+import datetime
+import email.message
+import io
+import json
+import os
+import re
+import smtplib
+import ssl
+import sys
+import tempfile
+import unittest
+import uuid
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "skills", "summer-job-finder", "scripts"))
+import mailer  # noqa: E402
+import tracker  # noqa: E402
+
+
+def cli(*args):
+    """Runs mailer.py; returns (output, error message or None)."""
+    out = io.StringIO()
+    with mock.patch.object(sys, "argv", ["mailer.py", *args]), contextlib.redirect_stdout(out):
+        try:
+            mailer.main()
+        except SystemExit as e:
+            return out.getvalue(), str(e)
+    return out.getvalue(), None
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.sheet = os.path.join(self.dir, "contacts.csv")
+        self.tag = uuid.uuid4().hex[:6]
+        with open(os.path.join(self.dir, "cv.pdf"), "wb") as f:
+            f.write(b"%PDF-1.4\n1 0 obj<</Type/Page>>endobj\n%%EOF\n")
+        self.names = ["Ann Alpha", "Bob Beta", "Çelia Gämma"]
+        self.mails = [f"p{i}-{self.tag}@uni.test" for i in range(3)]
+        rows = []
+        for n, m in zip(self.names, self.mails):
+            r = dict.fromkeys(tracker.FIELDS, "")
+            r.update(name=n, email=m, university="Uni", status="to_send", timezone="America/Toronto")
+            rows.append(r)
+        tracker.save(self.sheet, rows)
+        self.files = [self.write(i) for i in range(3)]
+
+    def write(self, i, body="My work — ação.", extra="", name=None):
+        path = os.path.join(self.dir, name or f"{i}.md")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(f"**To:** {self.mails[i]}\nSubject: Summer Job Opportunity: Research in Soil é\n"
+                    f"Attachments: cv.pdf\n{extra}\nDear Professor {self.names[i].split()[-1]},\n\n{body}\n")
+        return path
+
+    def row(self, i):
+        return tracker.load(self.sheet)[i]
+
+    def code(self, *files):
+        out, err = cli("preview", self.sheet, *files)
+        self.assertIsNone(err, out)
+        return re.search(r"code: (\w+)", out)[1]
+
+
+class Offline(Base):
+    def test_blocks_mistakes(self):
+        for change, word in (({"body": "I did [ADD: what]"}, "placeholder"), ({"extra": "Type: follow-up\n"}, "follow-up")):
+            out, err = cli("preview", self.sheet, self.write(0, **change))
+            self.assertIn(word, out)
+            self.assertTrue(err)
+        with open(self.files[0], "w", encoding="utf-8") as f:
+            f.write(f"To: {self.mails[0]}\nSubject: S\nAttachments: other.pdf\n\nDear Professor Beta,\n")
+        out, _ = cli("preview", self.sheet, self.files[0])
+        self.assertIn("wrong professor", out)
+        self.assertIn("attachment not found", out)
+
+    def test_broken_pdf(self):
+        with open(os.path.join(self.dir, "cv.pdf"), "wb") as f:
+            f.write(b"%PDF-1.4 test")
+        self.assertIn("not a working PDF", cli("preview", self.sheet, self.files[0])[0])
+
+    def test_approval_covers_text_and_attachment(self):
+        code = self.code(*self.files)
+        self.assertEqual(code, self.code(*reversed(self.files)))
+        self.assertNotEqual(code, self.code(*self.files[:2]))
+        with open(os.path.join(self.dir, "cv.pdf"), "ab") as f:
+            f.write(b"changed")
+        self.assertNotEqual(code, self.code(*self.files))
+        _, err = cli("send", self.sheet, *self.files, "--me", "x@gmail.com", "--approved", code)
+        self.assertIn("approval code", err)
+
+    def test_compose_marks_and_never_repeats(self):
+        code = self.code(*self.files)
+        args = ("compose", self.sheet, self.files[2], "--batch", *self.files, "--service", "outlook", "--approved", code,
+                "--any-time")
+        out, err = cli(*args)
+        self.assertIsNone(err)
+        self.assertIn("outlook.live.com", out)
+        self.assertIn("a%C3%A7%C3%A3o", out)
+        self.assertTrue(self.row(2)["sending"])
+        self.assertIn("was not confirmed", cli(*args)[0])
+
+    def test_business_hours(self):
+        class Night(datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2027, 1, 5, 23, 0, tzinfo=tz)
+        with mock.patch.object(mailer.datetime, "datetime", Night):
+            self.assertFalse(mailer.local_time({"timezone": "Asia/Tokyo"})[0])
+        self.assertFalse(mailer.local_time({"timezone": "Nowhere/X"})[0])
+
+    def test_providers(self):
+        self.assertEqual(mailer.provider_for("a@Gmail.com"), "gmail")
+        self.assertEqual(mailer.provider_for("a@yahoo.com.br"), "yahoo")
+        for m in ("a@hotmail.com", "a@outlook.com.br", "a@live.com", "a@unknown.edu"):
+            with self.assertRaises(SystemExit):
+                mailer.provider_for(m)
+
+
+@unittest.skipUnless(os.environ.get("MAIL"), "needs the local GreenMail server")
+class Server(Base):
+    def setUp(self):
+        super().setUp()
+        def trust_local():
+            c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            c.check_hostname, c.verify_mode = False, ssl.CERT_NONE
+            return c
+        for p in (mock.patch.object(mailer.ssl, "create_default_context", trust_local),
+                  mock.patch.object(mailer.time, "sleep"),
+                  mock.patch.object(mailer, "CONFIG", os.path.join(self.dir, "conf"))):
+            p.start()
+            self.addCleanup(p.stop)
+        self.me = f"me-{self.tag}@home.test"
+        self.acc = {"user": self.me, "name": "Ana Téste", "imap": "127.0.0.1:3993", "smtp": "127.0.0.1:3465",
+                    "smtp_ssl": True, "password": "pw"}
+        mailer.write_private(mailer.account_file(self.me), self.acc)
+        c = mailer.imap_open(self.acc)
+        for f in ("Sent", "Drafts", "Spam"):
+            c.create(f)
+        c.logout()
+
+    def send(self, *files, extra=("--any-time",)):
+        return cli("send", self.sheet, *files, "--me", self.me, "--approved", self.code(*files), "--delay", "0", *extra)
+
+    def answer(self, sender, subject, body, **headers):
+        m = email.message.EmailMessage()
+        m["From"], m["To"], m["Subject"], m["Message-ID"] = sender, self.me, subject, f"<{uuid.uuid4()}@x>"
+        m["Date"] = email.utils.localtime()
+        for k, v in headers.items():
+            m[k.replace("_", "-")] = v
+        m.set_content(body)
+        with mailer.smtp_open(self.acc) as c:
+            c.send_message(m, from_addr="x@uni.test")
+
+    def sync(self):
+        out, err = cli("sync", self.sheet, "--me", self.me)
+        self.assertIsNone(err)
+        return out
+
+    def test_send_then_follow_replies(self):
+        out, err = self.send(*self.files)
+        self.assertIsNone(err)
+        self.assertIn("3 sent, 0 not sent", out)
+        self.assertEqual([r["status"] for r in tracker.load(self.sheet)], ["sent"] * 3)
+        # what the professor receives
+        c = mailer.imap_open({**self.acc, "user": self.mails[2]})
+        c.select("INBOX")
+        got = mailer.fetch(c, b"1")
+        c.logout()
+        self.assertIn("ação", mailer.text_of(got))
+        self.assertEqual([p.get_filename() for p in got.iter_attachments()], ["cv.pdf"])
+        self.assertEqual(got["Message-ID"], self.row(2)["message_id"])
+        # the same batch again sends nothing
+        self.assertIn("already handled", cli("preview", self.sheet, *self.files)[0])
+
+        self.answer(f"Ann <{self.mails[0]}>", "Re: x", "Let us talk on Monday.\n\nOn Tue, 5 Jan 2027 Ana wrote:\n> old")
+        self.answer("assistant@uni.test", "Re: y", "I am away.", In_Reply_To=self.row(1)["message_id"],
+                    Auto_Submitted="auto-replied")
+        self.answer("Mail <mailer-daemon@home.test>", "Undelivered", f"{self.mails[2]} user unknown\nAction: failed")
+        self.answer("someone@else.test", "Private", "SECRET")
+        out = self.sync()
+        self.assertIn("Let us talk", out)
+        self.assertNotIn("> old", out)
+        self.assertNotIn("SECRET", out)
+        self.assertIn("3 new event(s)", out)
+        self.assertEqual([r["status"] for r in tracker.load(self.sheet)], ["replied", "sent", "bounced"])
+        self.assertIn("0 new event(s)", self.sync())
+
+    def test_followup_threads_and_stops_after_reply(self):
+        self.send(self.files[0], self.files[1])
+        old = (datetime.date.today() - datetime.timedelta(days=20)).isoformat()
+        for i in (0, 1):
+            mailer.update(self.sheet, self.mails[i], lambda r: r.update(sent_on=old))
+        again = [self.write(i, "Any news?", "Type: follow-up\n", f"f{i}.md") for i in (0, 1)]
+        self.answer(self.mails[1], "Re: x", "No, sorry.")
+        out, _ = self.send(*again)
+        self.assertIn("1 sent, 1 not sent", out)
+        self.assertEqual([self.row(0)["status"], self.row(1)["status"]], ["followed_up", "replied"])
+        c = mailer.imap_open({**self.acc, "user": self.mails[0]})
+        c.select("INBOX")
+        self.assertEqual(mailer.fetch(c, b"2")["In-Reply-To"], self.row(0)["message_id"])
+        c.logout()
+
+    def test_sheet_learns_about_mail_sent_by_hand(self):
+        self.assertIn("draft:", cli("drafts", self.sheet, self.files[0], "--me", self.me)[0])
+        self.assertEqual(self.row(0)["status"], "to_send")
+        cli("compose", self.sheet, self.files[1], "--service", "gmail", "--approved", self.code(self.files[1]), "--any-time")
+        c = mailer.imap_open(self.acc)
+        rows = {r["email"]: r for r in tracker.load(self.sheet)}
+        for f in self.files[:2]:
+            m = mailer.read_email(f, self.dir)
+            c.append("Sent", None, None, mailer.build(self.acc, m, rows[m["to"]]).as_bytes())
+        c.logout()
+        self.assertIn("2 new event(s)", self.sync())
+        self.assertEqual([(r["status"], r["sending"]) for r in tracker.load(self.sheet)][:2], [("sent", "")] * 2)
+
+    def test_lost_connection_is_not_resent(self):
+        with mock.patch.object(smtplib.SMTP, "send_message", side_effect=smtplib.SMTPServerDisconnected("gone")):
+            out, _ = self.send(*self.files)
+        self.assertIn("0 sent, 3 not sent", out)
+        self.assertTrue(self.row(0)["sending"])
+        self.assertEqual(self.row(1)["sending"], "")
+        self.assertIn("was not confirmed", cli("preview", self.sheet, self.files[0])[0])
+
+    def test_daily_limit(self):
+        out, _ = self.send(*self.files, extra=("--any-time", "--max-per-day", "2"))
+        self.assertIn("2 sent, 1 not sent", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

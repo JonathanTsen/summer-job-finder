@@ -4,7 +4,8 @@
   tracker.py add contacts.csv --json people.json     add or complete contacts (a list of objects)
   tracker.py check contacts.csv                      problems to fix before sending
   tracker.py sent contacts.csv EMAIL [--date YYYY-MM-DD]
-  tracker.py status contacts.csv EMAIL replied|interview|accepted|rejected|do_not_contact [--note "..."]
+  tracker.py status contacts.csv EMAIL replied|interview|accepted|rejected|bounced|do_not_contact [--note "..."]
+  tracker.py unlock contacts.csv EMAIL               after checking in Sent that a doubtful send did NOT go out
   tracker.py due contacts.csv [--days 18]            who gets the single follow-up now
   tracker.py summary contacts.csv
 
@@ -20,8 +21,10 @@ import re
 import sys
 
 FIELDS = ["name", "email", "email_source", "website", "area", "lab", "university", "country", "rank", "wave",
-          "hook", "hook_source", "status", "sent_on", "followup_on", "notes"]
-STATUSES = ["to_send", "sent", "followed_up", "replied", "interview", "accepted", "rejected", "do_not_contact"]
+          "hook", "hook_source", "timezone", "status", "sent_on", "followup_on", "reply_on", "notes", "sending",
+          "message_id", "seen_ids"]
+HISTORY = ("status", "sent_on", "followup_on", "reply_on", "sending", "message_id", "seen_ids")
+STATUSES = ["to_send", "sent", "followed_up", "replied", "interview", "accepted", "rejected", "bounced", "do_not_contact"]
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 
 
@@ -57,7 +60,26 @@ def problems(r):
         out.append("no area (needed in the subject line)")
     if not r["hook"] or not r["hook_source"].startswith("http"):
         out.append("no specific hook with its source")
+    if not r["timezone"]:
+        out.append("no timezone (IANA name, e.g. America/Toronto)")
     return out
+
+
+def add_note(r, text):
+    r["notes"] = (r["notes"] + " | " + text).strip(" |")
+
+
+def mark_sent(r, day, message_id=""):
+    """Record one email that went out. False when no further email should go to this person."""
+    if r["status"] == "to_send":
+        r["status"], r["sent_on"] = "sent", day
+        r["message_id"] = message_id
+    elif r["status"] == "sent":
+        r["status"], r["followup_on"] = "followed_up", day
+    else:
+        return False
+    r["sending"] = ""
+    return True
 
 
 def find(rows, email):
@@ -85,6 +107,7 @@ def main():
     s.add_argument("email")
     s.add_argument("value", choices=STATUSES[3:])
     s.add_argument("--note", default="")
+    cmd("unlock").add_argument("email")
     cmd("due").add_argument("--days", type=int, default=18)
     cmd("summary")
     a = ap.parse_args()
@@ -104,13 +127,14 @@ def main():
                      and r["university"].lower() == n["university"].lower())]
             if same:  # fill what changed, never the sending history
                 for k in FIELDS:
-                    if n[k] and k not in ("status", "sent_on", "followup_on"):
+                    if n[k] and k not in HISTORY:
                         same[0][k] = n[k]
                 if blocked:
                     same[0]["status"] = "do_not_contact"
                 updated += 1
             else:
-                n.update(status="do_not_contact" if blocked else "to_send", sent_on="", followup_on="")
+                n.update({k: "" for k in HISTORY})
+                n["status"] = "do_not_contact" if blocked else "to_send"
                 rows.append(n)
                 added += 1
         save(a.sheet, rows)
@@ -125,11 +149,7 @@ def main():
         sys.exit(1 if ready < len(bad) else 0)
     elif a.cmd == "sent":
         r, day = find(rows, a.email), a.date.isoformat()
-        if r["status"] == "to_send":
-            r["status"], r["sent_on"] = "sent", day
-        elif r["status"] == "sent":
-            r["status"], r["followup_on"] = "followed_up", day
-        else:
+        if not mark_sent(r, day):
             sys.exit(f"{a.email} is '{r['status']}': no further email should go out")
         save(a.sheet, rows)
         print(r["name"], r["status"])
@@ -137,7 +157,12 @@ def main():
         r = find(rows, a.email)
         r["status"] = a.value
         if a.note:
-            r["notes"] = (r["notes"] + " | " + a.note).strip(" |")
+            add_note(r, a.note)
+        save(a.sheet, rows)
+        print(r["name"], r["status"])
+    elif a.cmd == "unlock":
+        r = find(rows, a.email)
+        r["sending"] = ""
         save(a.sheet, rows)
         print(r["name"], r["status"])
     elif a.cmd == "due":
@@ -147,6 +172,9 @@ def main():
                 print(f"{r['email']} | {r['name']} | {r['university']} | sent {r['sent_on']}")
     else:
         count = collections.Counter(r["status"] for r in rows)
+        doubt = [r["email"] for r in rows if r["sending"]]
+        if doubt:
+            print("Check in the Sent folder whether these went out:", ", ".join(doubt))
         print(", ".join(f"{s}: {count[s]}" for s in STATUSES if count[s]) or "empty")
 
 

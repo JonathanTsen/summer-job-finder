@@ -64,6 +64,10 @@ The hook states a fact about the professor's work. Do not write "I read" or "I s
 ## Follow-up (one, after 2-3 weeks, replying in the same thread)
 
 ```
+To: [address]
+Subject: Re: [the subject of the first email]
+Type: follow-up
+
 Dear Professor [Last name],
 
 I am following up on my message of [date] about a summer research opportunity in [area]. [One new fact: a result, a

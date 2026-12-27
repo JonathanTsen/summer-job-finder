@@ -14,11 +14,31 @@ transformado em skill.
 3. **Acha os professores**: entra em Faculty / People / Labs, filtra pela sua área e lê o e-mail na página oficial.
 4. **Monta a planilha** (`contacts.csv`): nome, e-mail, site, área, laboratório, universidade, status e datas.
 5. **Prepara CV e personal letter** em inglês, no formato do país.
-6. **Escreve um e-mail por professor**, ligado à pesquisa dele. A skill prepara, você revisa e envia.
-7. **Acompanha**: quem respondeu, para quem mandar o follow-up, quando subir para universidades mais difíceis.
-8. **Treina a entrevista** e orienta sobre ajuda financeira e visto.
+6. **Escreve um e-mail por professor**, ligado à pesquisa dele. Você revisa o lote e aprova.
+7. **Envia do seu e-mail** os que você aprovou, um por vez, em dia útil e no horário do professor.
+8. **Monitora**: marca na planilha cada envio, resposta, resposta automática e endereço que não existe, e avisa para quem
+   mandar o follow-up.
+9. **Treina a entrevista** e orienta sobre ajuda financeira e visto.
 
-Ela não inventa e-mails nem experiências, e não envia nada sozinha.
+Ela não inventa e-mails nem experiências, e não envia nada sem a sua aprovação.
+
+## Conectar seu e-mail
+
+| Conta | Como a skill envia |
+|---|---|
+| Gmail, Google Workspace, Yahoo, iCloud, AOL, Zoho, Fastmail, GMX, UOL, BOL, Terra | Direto, com uma senha de app ou da caixa postal |
+| Hotmail, Outlook, Live, Microsoft 365, Proton | A IA usa o seu navegador, já logado (a Microsoft desligou o acesso por senha) |
+| Prefere clicar você mesmo | A skill deixa os rascunhos prontos na sua caixa |
+
+Para conectar direto, rode uma vez **no seu terminal**, nunca no chat:
+
+```bash
+python3 ~/.claude/skills/summer-job-finder/scripts/mailer.py login voce@gmail.com --name "Seu Nome"
+```
+
+No Gmail, use uma [senha de app](https://myaccount.google.com/apppasswords), que exige verificação em duas etapas. No Mac a
+senha fica no Keychain; nos outros sistemas, num arquivo que só o seu usuário lê (`~/.config/summer-job-finder`). A skill
+abre só mensagens dos professores da planilha, respostas aos seus e-mails e avisos de entrega que falhou.
 
 ## Instalar
 
@@ -49,6 +69,8 @@ No Claude Code, `/summer-job-finder`. No Codex, `$summer-job-finder`. Ou peça d
 - Pesquisadores: [OpenAlex](https://openalex.org), só para sugerir nomes. Cada um é conferido no site da universidade.
 
 ## Testes
+
+Os testes de envio usam um servidor de e-mail local; o comando está em `tests/test_mailer.py`.
 
 ```bash
 python3 -m unittest discover -s tests          # sem internet

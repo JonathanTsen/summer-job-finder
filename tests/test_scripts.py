@@ -52,7 +52,7 @@ class Tracker(unittest.TestCase):
             return list(csv.DictReader(f))
 
     full = {"name": "Zoë Q", "email": "z@example.edu", "email_source": "https://example.edu/z", "area": "Soil",
-            "university": "Example", "hook": "h", "hook_source": "https://example.edu/p", "rank": 7}
+            "university": "Example", "hook": "h", "timezone": "America/Toronto", "hook_source": "https://example.edu/p", "rank": 7}
 
     def test_flow(self):
         self.add({"name": "Zoë Q", "university": "Example"})
