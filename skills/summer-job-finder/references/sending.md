@@ -13,27 +13,51 @@ Show the person the full output, not a summary, in your message. Ask: "Posso env
 Keep the code to yourself. Only after a clear yes use the approval code it printed. Any change to a text or to the CV changes the code: preview and
 ask again. Never pass a code the person has not approved.
 
+## Always offer both ways to send
+
+Many people worry, rightly, about giving access to their email. Before connecting anything, explain both in plain words
+and let them choose. Do not push, and do not ask them to justify the choice:
+
+> Para enviar, você pode escolher:
+> 1. **Conectar o e-mail.** Você cria no Google uma senha só para isto (não é a senha da sua conta) e cola numa
+>    janelinha. Ela dá acesso à sua caixa de e-mail, fica guardada só no seu computador, eu não a vejo, e você pode
+>    apagá-la quando quiser. É mais rápido, e eu consigo ver sozinho quem respondeu.
+> 2. **Pelo navegador, sem senha.** Você entra no seu e-mail como sempre, e eu escrevo e envio por ali, na sua frente. É
+>    mais lento.
+>
+> Nos dois casos, só envio o que você aprovar. Qual prefere?
+
+Adapt it to their provider and language. For Outlook, Hotmail, Microsoft 365 and Proton only the second exists: say so.
+They can switch at any time; `mailer.py logout ADDRESS` deletes the saved password.
+
 ## Route A: directly from the mailbox
 
-**Connect once.** Guide them through the provider's page first. For Gmail, one step at a time:
+**Connect once**, after they choose it. Say this first, in their language, because the page and the window appear together:
 
-1. Open https://myaccount.google.com/security and turn on 2-Step Verification, if it is off.
-2. Open https://myaccount.google.com/apppasswords, type the name `summer job`, press Create.
-3. A yellow box shows 16 letters: copy them. That is the password to use, not the one of the Google account.
+1. A small window will open on your screen, with the steps written in it.
+2. In it, click **Abrir a página**. Google opens in your browser: sign in, type the name `summer job`, press **Criar**.
+3. Google shows 16 letters. Copy them, go back to the small window, paste them, and press **Conectar**.
+4. If you change your mind, click **Prefiro pelo navegador** and we go without a password.
 
-Then tell them that a small window will open on their screen, and run this. They paste the password there; you never see it:
+Then run:
 
 ```bash
-python3 SKILL_DIR/scripts/mailer.py login person@gmail.com --name "Ana Silva" --window
+python3 SKILL_DIR/scripts/mailer.py login person@gmail.com --name "Ana Silva" --window --lang pt
 ```
 
-It waits up to 9 minutes, so give the command a 10-minute limit. If the window cannot open (a remote session), the person
-runs the same line without `--window` in their own terminal. Never ask for a password in chat, and never read the saved
-password or its file.
+`--lang en` for everyone who does not read Portuguese. It waits up to 9 minutes, so give the command a 10-minute limit.
 
-`mailer.py providers` says which password each provider wants. Gmail, Yahoo, AOL and iCloud need an app password, which
-needs two-step verification. University address on Google: add `--provider gmail` (the university may block it). Another
-host: `--imap host:993 --smtp host:465`. If login fails twice, go to Route B.
+- Exit code 3, "THE PERSON CHOSE THE BROWSER ROUTE": go straight to Route B, without insisting.
+- "The window was closed": ask which of the two ways they prefer.
+- Google says app passwords are not available: 2-Step Verification is off (https://myaccount.google.com/security), or a
+  school or company blocks it. Offer Route B at once.
+- The window cannot open (remote session): offer Route B, or the same line without `--window` in their own terminal.
+
+Never ask for a password in chat, and never read the saved password or its file.
+
+`mailer.py providers` says which password each provider wants. Yahoo, AOL and iCloud also need an app password. UOL, BOL
+and Terra use the mailbox password itself: say so, and mention Route B. University address on Google: add
+`--provider gmail`. Another host: `--imap host:993 --smtp host:465`. If login fails twice, offer Route B.
 
 **First time:** suggest a rehearsal. Make a separate test sheet with the person's own address as the only contact, and send
 one email to it, so they see how it arrives.

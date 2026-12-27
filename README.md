@@ -24,13 +24,16 @@ Ela não inventa e-mails nem experiências, e não envia nada sem a sua aprovaç
 
 ## Conectar seu e-mail
 
+Você sempre pode escolher: conectar o e-mail (mais rápido) ou enviar pelo navegador, **sem dar nenhuma senha**.
+
 | Conta | Como a skill envia |
 |---|---|
-| Gmail, Google Workspace, Yahoo, iCloud, AOL, Zoho, Fastmail, GMX, UOL, BOL, Terra | Direto, com uma senha de app ou da caixa postal |
+| Gmail, Google Workspace, Yahoo, iCloud, AOL, Zoho, Fastmail, GMX, UOL, BOL, Terra | Direto, com uma senha de app ou da caixa postal, ou pelo navegador, se você preferir |
 | Hotmail, Outlook, Live, Microsoft 365, Proton | A IA usa o seu navegador, já logado (a Microsoft desligou o acesso por senha) |
 | Prefere clicar você mesmo | A skill deixa os rascunhos prontos na sua caixa |
 
-Para conectar direto, diga "conecta meu Gmail". A skill explica onde clicar e abre uma janelinha para você colar a senha.
+Para conectar direto, diga "conecta meu Gmail". A skill explica onde clicar e abre uma janelinha com o passo a passo.
+Essa senha dá acesso à sua caixa de e-mail. Para apagá-la do computador, diga "desconecta meu e-mail".
 **Nunca escreva a senha no chat.**
 
 No Gmail, use uma [senha de app](https://myaccount.google.com/apppasswords), que exige verificação em duas etapas. No Mac a

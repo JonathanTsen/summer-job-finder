@@ -3,6 +3,7 @@
 
   mailer.py providers
   mailer.py login ME --window                 opens a password window on the person's screen
+  mailer.py logout ME                         deletes the saved password from this computer
   mailer.py login ME                          the same, typed in the person's own terminal
   mailer.py preview contacts.csv FILE...      shows the exact batch and prints its approval code
   mailer.py drafts  contacts.csv FILE... --me ME                 puts them in the mailbox's Drafts
@@ -14,6 +15,7 @@ Email file:   To: / Subject: / Attachments: (comma separated, relative to the sh
 a blank line, then the body. Standard library only.
 """
 import argparse
+import base64
 import datetime
 import email
 import email.policy
@@ -33,6 +35,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
+import webbrowser
 import zoneinfo
 from email.message import EmailMessage
 
@@ -149,37 +152,136 @@ def smtp_open(acc):
     return c
 
 
-def ask_in_window(address, hint):
-    """A native password window. The password comes back to this process only and is never printed."""
-    text = f"summer-job-finder\n\nPassword for {address}\n\n{hint}"
+PAGES = {
+    "gmail": "https://myaccount.google.com/apppasswords",
+    "yahoo": "https://login.yahoo.com/account/security",
+    "aol": "https://login.aol.com/account/security",
+    "icloud": "https://account.apple.com/account/manage",
+    "fastmail": "https://app.fastmail.com/settings/security",
+}
+TEXTS = {
+    "pt": {
+        "title": "Conectar seu e-mail", "browser": "Prefiro pelo navegador", "page": "Abrir a página", "ok": "Conectar",
+        "intro": "Conectar {address}\n\nNÃO use a senha normal da sua conta. Você vai criar uma senha só para isto:",
+        "gmail": "1. Clique em \"Abrir a página\" e entre na sua conta Google.\n"
+                 "2. No nome do app, escreva: summer job. Clique em Criar.\n"
+                 "3. O Google mostra 16 letras. Copie.\n"
+                 "4. Volte aqui, cole no campo abaixo e clique em Conectar.\n\n"
+                 "Se o Google disser que não está disponível, ative antes a verificação em duas etapas.",
+        "app": "1. Abra a página de segurança da sua conta.\n2. Crie uma \"senha de app\" com o nome: summer job.\n"
+               "3. Copie a senha, cole no campo abaixo e clique em Conectar.",
+        "own": "Seu provedor usa a própria senha do e-mail. Digite-a abaixo e clique em Conectar.",
+        "intro_own": "Conectar {address}",
+        "safe": "Segurança: essa senha dá acesso à sua caixa de e-mail. Ela fica guardada só neste computador, a IA não a vê, "
+                "e você pode apagá-la quando quiser.\n\n"
+                "Não quer usar senha? Clique em \"Prefiro pelo navegador\": o envio é feito na sua conta já aberta.",
+    },
+    "en": {
+        "title": "Connect your email", "browser": "Use my browser instead", "page": "Open the page", "ok": "Connect",
+        "intro": "Connect {address}\n\nDo NOT use your normal account password. You will create one just for this:",
+        "gmail": "1. Click \"Open the page\" and sign in to your Google account.\n"
+                 "2. As the app name, type: summer job. Click Create.\n"
+                 "3. Google shows 16 letters. Copy them.\n"
+                 "4. Come back, paste them below and click Connect.\n\n"
+                 "If Google says it is not available, turn on 2-Step Verification first.",
+        "app": "1. Open the security page of your account.\n2. Create an \"app password\" named: summer job.\n"
+               "3. Copy it, paste it below and click Connect.",
+        "own": "Your provider uses the mailbox password itself. Type it below and click Connect.",
+        "intro_own": "Connect {address}",
+        "safe": "Security: this password gives access to your mailbox. It is kept only on this computer, the AI does not see "
+                "it, and you can delete it at any time.\n\n"
+                "Prefer no password? Click \"Use my browser instead\": emails are sent from your account, already open there.",
+    },
+}
+MAC_WINDOW = """on run argv
+activate
+set b to {item 2 of argv, item 4 of argv}
+if item 3 of argv is not "" then set b to {item 2 of argv, item 3 of argv, item 4 of argv}
+set r to display dialog (item 1 of argv) default answer "" with hidden answer buttons b default button (item 4 of argv) with title (item 5 of argv) giving up after 540
+if gave up of r then return "closed"
+return (button returned of r) & linefeed & (text returned of r)
+end run"""
+WINDOWS_WINDOW = """
+Add-Type -AssemblyName System.Windows.Forms
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$a = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:SJ_WINDOW)) | ConvertFrom-Json
+$f = New-Object Windows.Forms.Form -Property @{Text=$a[4]; Width=560; Height=480; StartPosition='CenterScreen'; TopMost=$true}
+$l = New-Object Windows.Forms.Label -Property @{Text=$a[0]; Left=16; Top=16; Width=510; Height=330}
+$t = New-Object Windows.Forms.TextBox -Property @{Left=16; Top=355; Width=510; UseSystemPasswordChar=$true}
+$f.Controls.AddRange(@($l, $t))
+$script:hit = 'closed'; $x = 16
+foreach ($n in $a[1..3]) { if ($n) {
+  $b = New-Object Windows.Forms.Button -Property @{Text=$n; Left=$x; Top=390; Width=165; Height=32}
+  $b.Add_Click({ $script:hit = $this.Text; $f.Close() }); $f.Controls.Add($b); $x += 172
+  if ($n -eq $a[3]) { $f.AcceptButton = $b } } }
+[void]$f.ShowDialog()
+[Console]::Out.Write($script:hit + "`n" + $t.Text)
+"""
+
+
+def show_window(args):
+    """Shows one window. Returns (button, text typed); the button is '' when it was closed."""
+    text, browser, page, ok, title = args
     env = None
     if sys.platform == "darwin":
-        script = ('on run argv\nactivate\nreturn text returned of (display dialog (item 1 of argv) default answer "" '
-                  'with hidden answer with title "summer-job-finder" giving up after 540)\nend run')
-        cmd = ["osascript", "-e", script, text]
+        cmd = ["osascript", "-e", MAC_WINDOW, *args]
     elif os.name == "nt":
-        script = ("$c = Get-Credential -UserName $env:SJ_USER -Message $env:SJ_TEXT; "
-                  "if ($c) { [Console]::Out.Write($c.GetNetworkCredential().Password) }")
-        cmd = ["powershell", "-NoProfile", "-Command", script]
-        env = {**os.environ, "SJ_USER": address, "SJ_TEXT": text}
+        cmd = ["powershell", "-NoProfile", "-STA", "-Command", WINDOWS_WINDOW]
+        env = {**os.environ, "SJ_WINDOW": base64.b64encode(json.dumps(args).encode()).decode()}
     else:
-        cmd = ["zenity", "--password", "--title", f"summer-job-finder: {address}"]
+        cmd = ["zenity", "--entry", "--hide-text", "--title", title, "--text", text, "--ok-label", ok,
+               "--extra-button", browser] + (["--extra-button", page] if page else [])
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=560)
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env, timeout=560)
     except (OSError, subprocess.TimeoutExpired):
-        r = None
-    if r is None or r.returncode or not r.stdout.strip():
-        sys.exit("No password was given (window closed, or it cannot open here). Nothing was saved.")
-    return r.stdout.strip()
+        sys.exit("The window could not open or nobody answered. Nothing was saved. Offer the browser route.")
+    out = r.stdout.rstrip("\r\n")
+    if sys.platform != "darwin" and os.name != "nt":
+        return (ok, out) if r.returncode == 0 else (out if out in (browser, page) else "", "")
+    button, _, typed = out.partition("\n")
+    return (button if r.returncode == 0 and button in (browser, page, ok) else ""), typed
+
+
+def ask_in_window(address, provider, lang):
+    """Explains the steps, opens the provider's page on request, and always offers the browser route."""
+    t = TEXTS[lang]
+    own = provider in ("uol", "bol", "terra", "zoho", "gmx", None)
+    steps = t["own"] if own else t.get(provider, t["app"])
+    text = "\n\n".join([t["intro_own" if own else "intro"].format(address=address), steps, t["safe"]])
+    page = PAGES.get(provider, "")
+    while True:
+        button, typed = show_window([text, t["browser"], t["page"] if page else "", t["ok"], t["title"]])
+        if button == t["browser"]:
+            print("THE PERSON CHOSE THE BROWSER ROUTE. No password was saved. Follow Route B of references/sending.md.")
+            sys.exit(3)
+        if button and button == t["page"]:
+            webbrowser.open(page)
+        elif button == t["ok"] and typed.strip():
+            return typed.strip()
+        elif not button:
+            sys.exit("The window was closed. Nothing was saved. Ask whether they prefer the browser route.")
+
+
+def logout(a):
+    done = False
+    if sys.platform == "darwin":
+        done = subprocess.run(["security", "delete-generic-password", "-s", SERVICE, "-a", a.address],
+                              capture_output=True).returncode == 0
+    if os.path.exists(account_file(a.address)):
+        os.remove(account_file(a.address))
+        done = True
+    print("Password deleted from this computer. The person can also delete it on the provider's page." if done
+          else "There was nothing saved for this address.")
 
 
 def login(a):
     if a.imap and a.smtp:
-        imap, smtp, hint = a.imap, a.smtp, "Password for this mailbox"
+        provider, imap, smtp, hint = None, a.imap, a.smtp, "Password for this mailbox"
     else:
-        imap, smtp, hint = PROVIDERS[a.provider or provider_for(a.address)]
+        provider = a.provider or provider_for(a.address)
+        imap, smtp, hint = PROVIDERS[provider]
     if a.window:
-        password = ask_in_window(a.address, hint)
+        password = ask_in_window(a.address, provider, a.lang)
     elif sys.stdin.isatty():
         print(hint)
         password = getpass.getpass(f"Password for {a.address} (nothing shows while you type): ").strip()
@@ -455,8 +557,8 @@ def search(c, *criteria):
     return data[0].split() if ok == "OK" and data and data[0] else []
 
 
-def fetch(c, num):
-    ok, data = c.fetch(num, "(BODY.PEEK[])")  # PEEK: does not mark it as read
+def fetch(c, num, part=""):
+    ok, data = c.fetch(num, f"(BODY.PEEK[{part}])")  # PEEK: does not mark it as read
     raw = next((d[1] for d in data or [] if isinstance(d, tuple)), None)
     return email.message_from_bytes(raw, policy=email.policy.default) if raw else None
 
@@ -492,16 +594,24 @@ def sync_mailbox(sheet, acc):
     """Opens only messages from or to the contacts, answers to our emails, and delivery failure notices."""
     c = imap_open(acc)
     box = folders(c)
-    since = datetime.date.today() - datetime.timedelta(days=180)
-    since = f"{since.day:02d}-{MONTHS[since.month - 1]}-{since.year}"
-    people = [r for r in tracker.load(sheet) if r["email"] and r["status"] not in ("do_not_contact",)]
+    people = [r for r in tracker.load(sheet) if r["email"] and r["status"] != "do_not_contact"]
+    me = acc["user"].lower()
+
+    def start(r):  # nothing older than the contact itself is ours
+        return r["sent_on"] or r["added_on"] or today()
+
+    def imap_day(iso):
+        d = datetime.date.fromisoformat(iso)
+        return f"{d.day:02d}-{MONTHS[d.month - 1]}-{d.year}"
     news = []
 
     # 1. What went out, including drafts sent by hand and emails sent through the browser.
     if box.get("sent") and c.select(box["sent"], readonly=True)[0] == "OK":
         for r in people:
+            if r["email"].lower() == me:  # a rehearsal: the person's notes to themselves are not ours
+                continue
             if r["status"] == "to_send" or r["sending"] or not r["message_id"]:
-                found = [fetch(c, n) for n in search(c, "SINCE", since, "TO", quote(r["email"]))]
+                found = [fetch(c, n, "HEADER") for n in search(c, "SINCE", imap_day(start(r)), "TO", quote(r["email"]))]
                 found = [m for m in found if m]
                 if not found:
                     continue
@@ -520,6 +630,8 @@ def sync_mailbox(sheet, acc):
                 r.update(update(sheet, r["email"], change))
 
     # 2. What came back.
+    people = [r for r in people if r["status"] != "to_send"]
+    oldest = imap_day(min(map(start, people), default=today()))
     places = [box.get("all") or "INBOX"] + ([box["junk"]] if box.get("junk") else [])
     for place in places:
         if c.select(place, readonly=True)[0] != "OK":
@@ -528,20 +640,23 @@ def sync_mailbox(sheet, acc):
         notices = {}
         own = acc["user"].rsplit("@", 1)[-1]  # some servers only match whole addresses
         for who in ("mailer-daemon", "postmaster", f"mailer-daemon@{own}", f"postmaster@{own}"):
-            for n in search(c, "SINCE", since, "FROM", quote(who)):
+            for n in search(c, "SINCE", oldest, "FROM", quote(who)) if people else []:
                 m = notices.get(n) or fetch(c, n)
                 if m:
                     notices[n] = m
         about = {n: " ".join([m.as_string()] + [str(p.get_payload(decode=True) or b"") for p in m.walk()]).lower()
                  for n, m in notices.items()}
         for r in people:
-            if r["status"] == "to_send":
-                continue
-            nums = set(search(c, "SINCE", since, "FROM", quote(r["email"])))
+            since = imap_day(start(r))
+            nums = set() if r["email"].lower() == me else set(search(c, "SINCE", since, "FROM", quote(r["email"])))
             if r["message_id"]:  # answers from another address or from an assistant
                 nums |= set(search(c, "SINCE", since, "HEADER", "References", quote(r["message_id"])))
                 nums |= set(search(c, "SINCE", since, "HEADER", "In-Reply-To", quote(r["message_id"])))
-            failed = {n for n, text in about.items() if r["email"].lower() in text}
+            # Our own Message-ID proves the notice is about our email. Without one, the address has to do.
+            proof = r["message_id"].lower() or (r["email"].lower() if r["email"].lower() != me else "")
+            failed = {n for n, text in about.items() if proof and proof in text}
+            weak = {n for n, text in about.items() if r["email"].lower() != me and r["email"].lower() in text}
+            failed |= {n for n in weak if day_of(notices[n]) >= r["sent_on"]}
             for num in sorted(nums | failed, key=int):
                 msg = notices.get(num) or fetch(c, num)
                 if msg is None:
@@ -601,10 +716,12 @@ def main():
     p = sub.add_parser("login")
     p.add_argument("address")
     p.add_argument("--name", help="name shown to the professor")
+    p.add_argument("--lang", choices=TEXTS, default="pt", help="language of the window")
     p.add_argument("--window", action="store_true", help="ask for the password in a window")
     p.add_argument("--provider", choices=PROVIDERS)
     p.add_argument("--imap")
     p.add_argument("--smtp")
+    sub.add_parser("logout").add_argument("address")
     for name in ("preview", "drafts", "send", "compose", "sync"):
         p = sub.add_parser(name)
         p.add_argument("sheet")
@@ -628,12 +745,12 @@ def main():
             print(f"{k}: {v[2]}")
         print("outlook, hotmail, live, msn, Microsoft 365, proton: browser route")
         return
-    if a.cmd != "login" and not os.path.exists(a.sheet):
+    if a.cmd not in ("login", "logout") and not os.path.exists(a.sheet):
         sys.exit(f"{a.sheet} does not exist")
     if a.cmd == "sync":
         sync_mailbox(a.sheet, load_account(a.me))
     else:
-        {"login": login, "preview": preview, "drafts": drafts, "send": send, "compose": compose}[a.cmd](a)
+        {"login": login, "logout": logout, "preview": preview, "drafts": drafts, "send": send, "compose": compose}[a.cmd](a)
 
 
 if __name__ == "__main__":

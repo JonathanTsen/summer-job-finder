@@ -171,9 +171,10 @@ gap with the person, then `make_pdf.py cv.md Ana_Silva_CV.pdf`, look at the resu
 and title, area, lab, the hook, and which of the person's experiences comes first. Before showing a batch, reread each
 one for a wrong name, wrong university, a leftover placeholder, a claim the person did not make, or a hook that the source page does not support.
 
-**Sending.** Read `references/sending.md`, then ask which email account they want to use:
+**Sending.** Read `references/sending.md`, ask which email account they use, and **always offer both ways**: connect the
+mailbox, or send through their browser without giving any password. They choose.
 
-- Gmail, Google Workspace, Yahoo, iCloud, AOL, Zoho, Fastmail, GMX, UOL, BOL, Terra: `scripts/mailer.py` sends directly.
+- Gmail, Google Workspace, Yahoo, iCloud, AOL, Zoho, Fastmail, GMX, UOL, BOL, Terra: `scripts/mailer.py` can send directly.
 - Hotmail, Outlook, Live, Microsoft 365, Proton, or when the direct route fails or the person does not want to set it up:
   **you send through their browser**, already signed in to their mailbox.
 - They prefer to press send: `mailer.py drafts` puts the emails in their Drafts folder, or they copy the files.

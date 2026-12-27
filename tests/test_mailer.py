@@ -117,13 +117,20 @@ class Offline(Base):
             self.assertFalse(mailer.local_time({"timezone": "Asia/Tokyo"})[0])
         self.assertFalse(mailer.local_time({"timezone": "Nowhere/X"})[0])
 
+    def window(self, *answers):
+        with mock.patch.object(mailer, "show_window", side_effect=answers):
+            return mailer.ask_in_window("a@gmail.com", "gmail", "pt")
+
     def test_password_window(self):
-        done = mock.Mock(returncode=0, stdout="abcd efgh\n")
-        with mock.patch.object(mailer.subprocess, "run", return_value=done):
-            self.assertEqual(mailer.ask_in_window("a@gmail.com", "hint"), "abcd efgh")
-        for bad in (mock.Mock(returncode=1, stdout=""), mock.Mock(returncode=0, stdout="\n")):
-            with mock.patch.object(mailer.subprocess, "run", return_value=bad), self.assertRaises(SystemExit):
-                mailer.ask_in_window("a@gmail.com", "hint")
+        with mock.patch.object(mailer.webbrowser, "open") as page:
+            got = self.window(("Abrir a página", ""), ("Conectar", ""), ("Conectar", " abcd efgh "))
+            self.assertEqual(got, "abcd efgh")
+            page.assert_called_once_with("https://myaccount.google.com/apppasswords")
+        for answer, code in ((("Prefiro pelo navegador", "typed"), 3), (("", ""), None)):
+            with self.assertRaises(SystemExit) as e, contextlib.redirect_stdout(io.StringIO()):
+                self.window(answer)
+            if code:
+                self.assertEqual(e.exception.code, code)
 
     def test_providers(self):
         self.assertEqual(mailer.provider_for("a@Gmail.com"), "gmail")
@@ -229,6 +236,31 @@ class Server(Base):
         c.logout()
         self.assertIn("2 new event(s)", self.sync())
         self.assertEqual([(r["status"], r["sending"]) for r in tracker.load(self.sheet)][:2], [("sent", "")] * 2)
+
+    def test_rehearsal_to_myself_ignores_my_old_mail(self):
+        rows = tracker.load(self.sheet)[:1]
+        rows[0].update(email=self.me, name="Me Myself")
+        tracker.save(self.sheet, rows)
+        self.mails[0], self.names[0] = self.me, "Me Myself"
+        c = mailer.imap_open(self.acc)
+        old = mailer.build(self.acc, {"to": self.me, "subject": "private note", "followup": False, "body": "PRIVATE",
+                                      "attachments": []}, rows[0]).as_bytes()
+        c.append("Sent", None, None, old)
+        c.append("INBOX", None, None, old)
+        c.logout()
+        self.answer("Mail <mailer-daemon@home.test>", "Undelivered", f"PRIVATE {self.me} other matter")
+        out, _ = self.send(self.write(0))
+        self.assertIn("1 sent, 0 not sent", out)
+        self.assertNotIn("PRIVATE", out + self.sync())
+        self.assertEqual(self.row(0)["status"], "sent")
+        self.answer("friend@else.test", "Re", "It works", In_Reply_To=self.row(0)["message_id"])
+        self.assertIn("It works", self.sync())
+
+    def test_old_mail_to_a_contact_is_not_ours(self):
+        mailer.update(self.sheet, self.mails[0], lambda r: r.update(status="sent", sent_on="2026-01-01"))
+        for text in ("Action: failed", f"{self.mails[1]}"):
+            self.answer("Mail <mailer-daemon@home.test>", "Undelivered", text)
+        self.assertIn("0 new event(s)", self.sync())
 
     def test_lost_connection_is_not_resent(self):
         with mock.patch.object(smtplib.SMTP, "send_message", side_effect=smtplib.SMTPServerDisconnected("gone")):

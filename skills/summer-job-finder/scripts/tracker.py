@@ -22,8 +22,8 @@ import sys
 
 FIELDS = ["name", "email", "email_source", "website", "area", "lab", "university", "country", "rank", "wave",
           "hook", "hook_source", "timezone", "status", "sent_on", "followup_on", "reply_on", "notes", "sending",
-          "message_id", "seen_ids"]
-HISTORY = ("status", "sent_on", "followup_on", "reply_on", "sending", "message_id", "seen_ids")
+          "message_id", "seen_ids", "added_on"]
+HISTORY = ("status", "sent_on", "followup_on", "reply_on", "sending", "message_id", "seen_ids", "added_on")
 STATUSES = ["to_send", "sent", "followed_up", "replied", "interview", "accepted", "rejected", "bounced", "do_not_contact"]
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 
@@ -134,6 +134,7 @@ def main():
                 updated += 1
             else:
                 n.update({k: "" for k in HISTORY})
+                n["added_on"] = datetime.date.today().isoformat()
                 n["status"] = "do_not_contact" if blocked else "to_send"
                 rows.append(n)
                 added += 1
