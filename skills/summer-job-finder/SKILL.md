@@ -11,7 +11,9 @@ about 200 to 400 emails each. One of them got 7 interviews and 2 offers.
 
 Talk to the person in their language. Write what goes to professors in English unless the person asks otherwise.
 
-`SKILL_DIR` is the folder holding this file. The scripts need only Python 3.9+ and internet.
+`SKILL_DIR` below stands for the folder holding this file. Write its full path in the command instead of setting a shell
+variable, and run one command per call: compound commands are often stopped by permission checks. The scripts need only
+Python 3.9+ and internet.
 Work in `./summer-job/` inside the current folder (or where the person says):
 `profile.md`, `universities.csv`, `contacts.csv`, `cv.md`, `letter.md`, `emails/`. If it already exists, read it and
 continue from where it stopped: `tracker.py summary` and `due` show the state.
@@ -22,6 +24,9 @@ continue from where it stopped: `tracker.py summary` and `due` show the state.
   the URL of the page where it was read. No page, no email: leave it blank and say so.
 - **Never invent or inflate the person's experience.** The professor will ask in the interview. If something is
   missing, ask, or leave it out.
+- **Never claim for them something they did not tell you**, including having read a paper, seen the news or followed the
+  lab ("In July I saw..."). Write the hook about the professor's work ("Your project on X tests Y"), and give the person
+  the hook links to read before sending. Say "I read" only after they confirm.
 - **Never send by yourself.** Prepare drafts. Send only if the person has seen the exact batch (recipients, text,
   attachments) and says to send it, and only through an email tool they connected.
 - Collect only professional contact data that the university or the professor publishes.
@@ -45,6 +50,9 @@ Write `profile.md`: 2-4 research interests in the words professors use, skills, 
 class, constraints. For the activities, prefer quality to quantity: something they like, do well, and that solved a
 real problem. Paid work, internships, volunteering, study groups, tutoring, online courses and own projects all
 count, no certificate needed. If the profile is thin, suggest one or two things they could start now.
+
+Paperwork can take longer than the window suggests: some hosts ask for the visitor request about 6 months ahead. Check
+the host's page for visiting students, and send early in the window.
 
 **Dates.** Work out the target season from the host country's calendar, not the person's:
 
@@ -130,6 +138,8 @@ Read `references/writing.md` before writing. In short:
 - **Personal letter**: one page, four paragraphs. Who I am; two about what I did; why this lab and what I bring.
 - Show, do not claim: "I ran a 12-person study group for a year", not "I am a leader".
 
+Write a first version of both even when facts are missing, with `[ADD: ...]` where one is needed, and list the gaps.
+
 Show both to the person and get their OK before producing emails.
 
 ## 5. Emails
@@ -139,7 +149,7 @@ unpaid work, or wants a visiting-student period, name that instead.
 
 Write one file per professor in `emails/` with To, Subject, Body, and Attachments. The base is shared. What changes: name
 and title, area, lab, the hook, and which of the person's experiences comes first. Before showing a batch, reread each
-one for a wrong name, wrong university, a leftover placeholder, or a hook that the source page does not support.
+one for a wrong name, wrong university, a leftover placeholder, a claim the person did not make, or a hook that the source page does not support.
 
 Prepare 10-20 at a time. If an email tool is connected, offer to create drafts there. Otherwise the person copies them.
 Tell them:

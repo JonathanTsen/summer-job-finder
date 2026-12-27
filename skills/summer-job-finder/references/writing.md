@@ -41,8 +41,8 @@ Subject: Summer Job Opportunity: Research in [area]
 
 Dear Professor [Last name],
 
-My name is [name], a [year] [course] student at [university], in [country]. [Hook: the specific project or paper, and
-what caught my attention in it.]
+My name is [name], a [year] [course] student at [university], in [country]. [Hook: what the
+professor's specific project or paper does, and how it connects to my work.]
 
 [Closest experience: problem, what I did, result.] [One more sentence: a second experience or skills the lab uses.]
 
@@ -58,6 +58,8 @@ Best regards,
 
 Use "Dr." or the local title when the page shows it. When the gender is unknown, "Professor" avoids mistakes.
 If the person can work unpaid, say so only if they decided it.
+
+The hook states a fact about the professor's work. Do not write "I read" or "I saw" unless the person confirmed it.
 
 ## Follow-up (one, after 2-3 weeks, replying in the same thread)
 
