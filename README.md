@@ -1,54 +1,144 @@
+<div align="center">
+
+<a href="https://www.youtube.com/watch?v=TGO4Epf6rsw">
+  <img src="./docs/capa.jpg" alt="Globo com uma seta de Marília, no Brasil, até a Universidade de Chicago. Texto: De Marília a Chicago. 757 e-mails. 1 sim." width="100%">
+</a>
+
 # summer-job-finder
 
-Skill para **Claude Code** e **Codex** que ajuda a conseguir um summer job (ou winter job, estágio de pesquisa, período
-como visitante) em qualquer universidade do mundo, escrevendo direto para os professores.
+**Sua IA encontra os professores, escreve os e-mails e acompanha as respostas.<br>Você só precisa de um sim.**
 
-É o passo a passo da live ["Como conquistar oportunidades internacionais"](https://www.youtube.com/watch?v=TGO4Epf6rsw),
-transformado em skill.
+Skill gratuita para **Claude Code** e **Codex** que ajuda a conseguir um summer job, winter job<br>ou estágio de pesquisa em qualquer universidade do mundo.
 
-## O que ela faz
+[![Testes](https://github.com/JonathanTsen/summer-job-finder/actions/workflows/tests.yml/badge.svg)](https://github.com/JonathanTsen/summer-job-finder/actions/workflows/tests.yml)
+[![Claude Code](https://img.shields.io/badge/Claude_Code-skill-D97757)](#-comece-agora)
+[![Codex](https://img.shields.io/badge/Codex-skill-111111)](#-comece-agora)
+[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-FFC91F)](./LICENSE)
 
-1. **Entende você**: lê seu CV ou uma breve explicação do que você faz e do que tem interesse.
-2. **Escolhe as universidades**: sua lista, os países que você quer, ou as 50 melhores da sua área em um ranking puxado
-   on-line na hora.
-3. **Acha os professores**: entra em Faculty / People / Labs, filtra pela sua área e lê o e-mail na página oficial.
-4. **Monta a planilha** (`contacts.csv`): nome, e-mail, site, área, laboratório, universidade, status e datas.
-5. **Prepara CV e personal letter** em inglês, no formato do país.
-6. **Escreve um e-mail por professor**, ligado à pesquisa dele. Você revisa o lote e aprova.
-7. **Envia do seu e-mail** os que você aprovou, um por vez, em dia útil e no horário do professor.
-8. **Monitora**: marca na planilha cada envio, resposta, resposta automática e endereço que não existe, e avisa para quem
-   mandar o follow-up.
-9. **Treina a entrevista** e orienta sobre ajuda financeira e visto.
+[**Começar**](#-comece-agora) · [**Como funciona**](#-como-funciona) · [**Segurança**](#-segurança) · [**Dúvidas**](#-dúvidas) · [**For AI agents**](#-for-ai-agents)
 
-Ela não inventa e-mails nem experiências, e não envia nada sem a sua aprovação.
+</div>
 
-## Conectar seu e-mail
+---
 
-Você sempre pode escolher: conectar o e-mail (mais rápido) ou enviar pelo navegador, **sem dar nenhuma senha**.
+## 💡 A ideia
 
-| Conta | Como a skill envia |
-|---|---|
-| Gmail, Google Workspace, Yahoo, iCloud, AOL, Zoho, Fastmail, GMX, UOL, BOL, Terra | Direto, com uma senha de app ou da caixa postal, ou pelo navegador, se você preferir |
-| Hotmail, Outlook, Live, Microsoft 365, Proton | A IA usa o seu navegador, já logado (a Microsoft desligou o acesso por senha) |
-| Prefere clicar você mesmo | A skill deixa os rascunhos prontos na sua caixa |
+A maioria das vagas de pesquisa **nunca é anunciada**. Quem consegue escreve direto para os professores, muitas vezes, com
+um e-mail pensado para cada um.
 
-Para conectar direto, diga "conecta meu Gmail". A skill explica onde clicar e abre uma janelinha com o passo a passo.
-Essa senha dá acesso à sua caixa de e-mail. Para apagá-la do computador, diga "desconecta meu e-mail".
-**Nunca escreva a senha no chat.**
+Funciona, mas dá muito trabalho: achar universidades, abrir centenas de páginas, copiar e-mails, escrever, enviar e lembrar
+quem respondeu. **Essa parte agora é da IA.**
 
-No Gmail, use uma [senha de app](https://myaccount.google.com/apppasswords), que exige verificação em duas etapas. No Mac a
-senha fica no Keychain; nos outros sistemas, num arquivo que só o seu usuário lê (`~/.config/summer-job-finder`). A skill
-abre só mensagens dos professores da planilha, respostas aos seus e-mails e avisos de entrega que falhou.
+O método vem da minha live [Como conquistar oportunidades internacionais](https://www.youtube.com/watch?v=TGO4Epf6rsw).
 
-## Instalar
+## 🚀 Comece agora
 
-**Jeito fácil:** abra o Claude Code (ou o Codex) e escreva:
+**1.** Abra o Claude Code ou o Codex e cole:
 
-> Instala essa skill pra mim: https://github.com/JonathanTsen/summer-job-finder
+```text
+Instala essa skill pra mim: https://github.com/JonathanTsen/summer-job-finder
+```
 
-Depois abra uma conversa nova e diga "quero um summer job".
+**2.** Abra uma conversa nova e diga o que você quer:
 
-**Pelo terminal:**
+```text
+Quero um summer job. Meu CV está em Downloads/cv.pdf.
+Curto visão computacional para agricultura.
+Pega as 50 melhores universidades da minha área.
+```
+
+Não tem CV? Conte em poucas palavras:
+
+```text
+Faço psicologia, 3º ano, trabalhei na clínica-escola. Quero Canadá ou Portugal.
+```
+
+**Não precisa saber programar.** A IA pergunta o que falta e roda tudo por você.
+
+## 🧭 Como funciona
+
+```mermaid
+flowchart LR
+    A["Seu CV ou<br>uma descrição"] --> B["Universidades<br>da sua área"]
+    B --> C["Professores e<br>e-mails oficiais"]
+    C --> D["CV, carta e um<br>e-mail para cada"]
+    D --> E{"Você<br>aprova?"}
+    E -- "Sim" --> F["Envio do<br>seu e-mail"]
+    E -- "Mudar" --> D
+    F --> G["Respostas<br>na planilha"]
+    G --> H["Entrevista,<br>bolsa e visto"]
+```
+
+| | A IA faz | Com qual cuidado |
+|:-:|---|---|
+| 🎓 | **Escolhe as universidades**: sua lista, seus países ou as 50 melhores da área | Ranking consultado on-line na hora |
+| 🔎 | **Acha os professores** que pesquisam o que você gosta | E-mail lido na página oficial, nunca adivinhado |
+| ✍️ | **Escreve CV, carta e um e-mail por professor** | Não inventa nada sobre você |
+| 📬 | **Envia do seu próprio e-mail**, no horário do professor | Só depois do seu sim, até 30 por dia |
+| 📊 | **Mantém a planilha em dia**: enviado, respondeu, voltou | Não escreve duas vezes para a mesma pessoa por engano |
+| 🔔 | **Avisa quem merece um lembrete** e treina a entrevista | Um único lembrete por professor |
+
+> [!TIP]
+> **Quando escrever?** Para o verão do Hemisfério Norte (maio a agosto), entre **dezembro e fevereiro**. Para o verão do
+> Hemisfério Sul, entre **junho e agosto**.
+
+## 📧 Seu e-mail, do seu jeito
+
+Você sempre escolhe entre dois caminhos:
+
+| | Conectar o e-mail | Usar o navegador |
+|---|---|---|
+| **Como é** | A IA envia direto | A IA escreve e envia no site do seu e-mail, já aberto |
+| **Senha** | Senha de app, digitada numa janela própria | **Nenhuma senha para a skill** |
+| **Funciona com** | Gmail, Google Workspace, Yahoo, iCloud, AOL, Zoho, Fastmail, GMX, UOL, BOL, Terra | Gmail, Hotmail, Outlook, Microsoft 365, Proton e outros |
+| **Melhor para** | Muitos e-mails | Quem prefere não conectar nada |
+
+O caminho do navegador precisa de uma ferramenta que controle o navegador, como o Claude in Chrome. Prefere clicar em
+enviar você mesmo? Peça para a IA deixar os e-mails como rascunho.
+
+## 🔒 Segurança
+
+- **Seus arquivos ficam no seu computador.** A skill não tem servidor nem rastreador.
+- **Nada é enviado sem a sua aprovação.** No envio direto, você ainda confirma numa janela.
+- **A senha fica no seu computador**: no Keychain do Mac, criptografada no Windows, ou num arquivo só seu no Linux.
+- **O código é aberto.** Qualquer pessoa pode conferir.
+
+> [!IMPORTANT]
+> A conversa, com seu CV e as respostas que a IA lê, passa pela empresa da IA (Anthropic ou OpenAI), e os e-mails passam pelo
+> seu provedor. **Nunca escreva sua senha no chat.** Veja [o que sai, para onde e como apagar tudo](./skills/summer-job-finder/references/privacy.md).
+
+## ❓ Dúvidas
+
+<details>
+<summary><b>É de graça?</b></summary><br>
+
+A skill é gratuita. Você precisa ter acesso ao Claude Code ou ao Codex, que têm seus próprios planos.
+</details>
+
+<details>
+<summary><b>Garante uma vaga?</b></summary><br>
+
+Não. Ela aumenta quantos bons e-mails você consegue mandar. Silêncio e "não" fazem parte: na capa são 757 e-mails para 1 sim.
+</details>
+
+<details>
+<summary><b>Serve para a minha área?</b></summary><br>
+
+Sim, de engenharia a psicologia. O ranking automático cobre 57 áreas; para as outras, a IA procura um ranking na internet.
+</details>
+
+<details>
+<summary><b>Como crio a senha de app do Gmail?</b></summary><br>
+
+Diga "conecta meu Gmail". Uma janela mostra o passo a passo e abre a [página do Google](https://myaccount.google.com/apppasswords).
+É preciso ter a verificação em duas etapas ligada. Essa senha dá acesso à sua caixa de e-mail; você pode cancelá-la quando
+quiser na mesma página. Para apagá-la do computador, diga "desconecta meu e-mail".
+</details>
+
+<details>
+<summary><b>Como instalo pelo terminal?</b></summary><br>
+
+No Mac ou Linux:
 
 ```bash
 git clone https://github.com/JonathanTsen/summer-job-finder.git
@@ -56,40 +146,61 @@ cd summer-job-finder
 ./install.sh
 ```
 
-O script cria um link em `~/.claude/skills` (Claude Code) e em `~/.agents/skills` (Codex). Mantenha a pasta clonada:
-`git pull` atualiza os dois. No Windows, copie `skills/summer-job-finder` para essas duas pastas.
+Mantenha a pasta: `git pull` atualiza a skill. No Windows, copie `skills/summer-job-finder` para `.claude\skills` (Claude Code)
+e `.agents\skills` (Codex), dentro da sua pasta de usuário. Precisa de Python 3.9 ou mais novo.
+</details>
 
-Precisa de Python 3.9 ou mais novo e internet. Nenhuma chave é obrigatória. Se bater no limite diário gratuito do
-OpenAlex, crie uma chave grátis e defina `OPENALEX_API_KEY`.
+<details>
+<summary><b>De onde vêm os dados?</b></summary><br>
 
-## Usar
+Universidades: [ShanghaiRanking por área](https://www.shanghairanking.com/rankings/gras). Ideias de pesquisadores:
+[OpenAlex](https://openalex.org). O e-mail de cada professor é conferido no site da universidade.
+</details>
 
-No Claude Code, `/summer-job-finder`. No Codex, `$summer-job-finder`. Ou peça direto:
+## 🤖 For AI agents
 
-> Quero um summer job. Meu CV está em ~/Downloads/cv.pdf. Curto visão computacional para agricultura. Pega as 50
-> melhores universidades da minha área.
+> **Read [`AGENTS.md`](./AGENTS.md) first.** It has install steps for each system, the repository map, and the rules.
 
-> Faço psicologia, 3º ano, trabalhei na clínica-escola. Quero Canadá ou Portugal.
+| Need | Where |
+|---|---|
+| Install this skill for a user | [`AGENTS.md`](./AGENTS.md#install-for-a-user) |
+| Run the skill | [`SKILL.md`](./skills/summer-job-finder/SKILL.md) |
+| Send emails or track replies | [`references/sending.md`](./skills/summer-job-finder/references/sending.md) |
+| Answer privacy questions | [`references/privacy.md`](./skills/summer-job-finder/references/privacy.md) |
 
-## Segurança
+**In one line:** an agent skill that finds professors at any university, verifies their emails on official pages, drafts
+tailored emails, sends only what the user approved from the user's own mailbox, and tracks replies in a local CSV.
+Python 3.9+, standard library only, no API key required.
 
-Seus arquivos e a senha ficam no seu computador, e a skill não tem servidor nem rastreador. A conversa com a IA passa pela
-empresa que a oferece (Anthropic ou OpenAI). Veja o que sai, para onde e como apagar tudo em [Segurança e privacidade](./skills/summer-job-finder/references/privacy.md).
+## 👋 Quem fez
 
-## Fontes dos dados
+<div align="center">
 
-- Ranking: [ShanghaiRanking por área](https://www.shanghairanking.com/rankings/gras). QS, THE e outros por busca na web.
-- Pesquisadores: [OpenAlex](https://openalex.org), só para sugerir nomes. Cada um é conferido no site da universidade.
+Oi, eu sou o **Jonathan Tsen**. Se a skill te ajudar, deixa uma ⭐ e me conta como foi!
 
-## Testes
+[![YouTube](https://img.shields.io/badge/YouTube-@JonathanTsenAI-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/@JonathanTsenAI)
+[![X](https://img.shields.io/badge/X-@TsenJonathan-000000?style=for-the-badge&logo=x&logoColor=white)](https://x.com/TsenJonathan)
+<br>
+[![Instagram](https://img.shields.io/badge/Instagram-@jonathan.tsen-E4405F?style=for-the-badge&logo=instagram&logoColor=white)](https://www.instagram.com/jonathan.tsen/)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Jonathan_Tsen-0A66C2?style=for-the-badge)](https://www.linkedin.com/in/jonathan-tsen/)
 
-Os testes de envio usam um servidor de e-mail local; o comando está em `tests/test_mailer.py`.
+### 🎙️ Conheça meu primeiro SaaS
 
-```bash
-python3 -m unittest discover -s tests          # sem internet
-LIVE=1 python3 -m unittest discover -s tests   # também testa as fontes on-line
-```
+<a href="https://systemdesigncall.com/">
+  <img src="https://systemdesigncall.com/og/default.png" alt="System Design Interviewer: treine entrevistas de system design em voz alta, com quadro branco e um entrevistador de IA" width="600">
+</a>
 
-## Licença
+**[System Design Interviewer](https://systemdesigncall.com/)**: pare de travar em entrevistas de system design.<br>
+Aprenda com um curso grátis e treine em voz alta com um entrevistador de IA que vê seu quadro e te dá uma nota.
 
-MIT
+**[Experimentar →](https://systemdesigncall.com/)**
+
+</div>
+
+---
+
+<div align="center">
+
+Licença [MIT](./LICENSE) · Conhece alguém que sonha em pesquisar fora? **Manda este link.** 💛
+
+</div>
