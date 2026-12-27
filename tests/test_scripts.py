@@ -1,0 +1,105 @@
+import csv
+import datetime
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SKILL = os.path.join(ROOT, "skills", "summer-job-finder")
+SCRIPTS = os.path.join(SKILL, "scripts")
+sys.path.insert(0, SCRIPTS)
+import ranking  # noqa: E402
+
+PAYLOAD = ('__NUXT_JSONP__("/x", (function(a,b,c,d,e){d.ranking=b;d.univNameEn="Uni, \\"A\\" (X)";d.region=c;d.score=a;'
+           'd.subj=a;e.ranking="51-75";e.univNameEn="Uni B";e.region="Canada";e.score=a;'
+           'return {data:[{univData:[d,e]}],mutations:void 0}}(null,1,"United States",{},{})));')
+
+
+def run(script, *args):
+    return subprocess.run([sys.executable, os.path.join(SCRIPTS, script), *args], capture_output=True, text=True)
+
+
+class Ranking(unittest.TestCase):
+    def test_payload(self):
+        rows = ranking.parse_payload(PAYLOAD)
+        self.assertEqual([(r["ranking"], r["univNameEn"], r["region"]) for r in rows],
+                         [(1, 'Uni, "A" (X)', "United States"), ("51-75", "Uni B", "Canada")])
+
+    def test_changed_format_raises(self):
+        with self.assertRaises(ValueError):
+            ranking.parse_payload("something else")
+
+
+class Tracker(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.sheet = os.path.join(self.tmp.name, "contacts.csv")
+
+    def add(self, *people):
+        path = os.path.join(self.tmp.name, "b.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(people, f)
+        r = run("tracker.py", "add", self.sheet, "--json", path)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def rows(self):
+        with open(self.sheet, encoding="utf-8-sig", newline="") as f:
+            return list(csv.DictReader(f))
+
+    full = {"name": "Zoë Q", "email": "z@example.edu", "email_source": "https://example.edu/z", "area": "Soil",
+            "university": "Example", "hook": "h", "hook_source": "https://example.edu/p", "rank": 7}
+
+    def test_flow(self):
+        self.add({"name": "Zoë Q", "university": "Example"})
+        self.assertEqual(run("tracker.py", "check", self.sheet).returncode, 1)
+        self.assertIn("added 0, updated 1", self.add(self.full))
+        self.assertEqual(run("tracker.py", "check", self.sheet).returncode, 0)
+        old = (datetime.date.today() - datetime.timedelta(days=20)).isoformat()
+        run("tracker.py", "sent", self.sheet, "Z@example.edu", "--date", old)
+        self.assertIn("z@example.edu", run("tracker.py", "due", self.sheet).stdout)
+        self.add({**self.full, "status": "to_send"})  # collecting again must not erase the history
+        self.assertEqual((self.rows()[0]["status"], self.rows()[0]["sent_on"]), ("sent", old))
+        run("tracker.py", "sent", self.sheet, "z@example.edu")
+        self.assertEqual(run("tracker.py", "due", self.sheet).stdout, "")
+        self.assertNotEqual(run("tracker.py", "sent", self.sheet, "z@example.edu").returncode, 0)
+
+    def test_add_blocked(self):
+        self.add({**self.full, "status": "do_not_contact"})
+        self.assertEqual(self.rows()[0]["status"], "do_not_contact")
+
+    def test_do_not_contact(self):
+        self.add(self.full)
+        run("tracker.py", "status", self.sheet, "z@example.edu", "do_not_contact")
+        self.assertNotEqual(run("tracker.py", "sent", self.sheet, "z@example.edu").returncode, 0)
+
+
+class Skill(unittest.TestCase):
+    def test_frontmatter(self):
+        with open(os.path.join(SKILL, "SKILL.md"), encoding="utf-8") as f:
+            head = f.read().split("---")[1]
+        self.assertIn("name: summer-job-finder\n", head)
+        desc = head.split("description: ")[1].strip()
+        self.assertLessEqual(len(desc), 1024)
+        self.assertNotIn(": ", desc)  # would break the YAML
+
+
+@unittest.skipUnless(os.environ.get("LIVE"), "set LIVE=1 to test the online sources")
+class Live(unittest.TestCase):
+    def test_ranking(self):
+        r = run("ranking.py", "top", "--subject", "AS0210", "--top", "50")
+        d = json.loads(r.stdout)
+        self.assertTrue(d["complete"])
+        self.assertEqual(d["count"], 50)
+
+    def test_people(self):
+        r = run("find_professors.py", "people", "--topic", "T10616", "--university", "University of Guelph")
+        self.assertTrue(json.loads(r.stdout)[0]["people"])
+
+
+if __name__ == "__main__":
+    unittest.main()
