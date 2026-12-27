@@ -117,6 +117,14 @@ class Offline(Base):
             self.assertFalse(mailer.local_time({"timezone": "Asia/Tokyo"})[0])
         self.assertFalse(mailer.local_time({"timezone": "Nowhere/X"})[0])
 
+    def test_password_window(self):
+        done = mock.Mock(returncode=0, stdout="abcd efgh\n")
+        with mock.patch.object(mailer.subprocess, "run", return_value=done):
+            self.assertEqual(mailer.ask_in_window("a@gmail.com", "hint"), "abcd efgh")
+        for bad in (mock.Mock(returncode=1, stdout=""), mock.Mock(returncode=0, stdout="\n")):
+            with mock.patch.object(mailer.subprocess, "run", return_value=bad), self.assertRaises(SystemExit):
+                mailer.ask_in_window("a@gmail.com", "hint")
+
     def test_providers(self):
         self.assertEqual(mailer.provider_for("a@Gmail.com"), "gmail")
         self.assertEqual(mailer.provider_for("a@yahoo.com.br"), "yahoo")

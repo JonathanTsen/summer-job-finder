@@ -1,6 +1,7 @@
 ---
 name: summer-job-finder
 description: Find and win a summer job, winter job, research internship or visiting-student spot at any university in the world by writing directly to professors. Takes the person's CV or a short description, pulls a live university ranking for their field (or uses their own list or countries), finds professors and labs that match, reads each email on the official page, and prepares the contact sheet, CV, personal letter and one tailored email per professor, sends the approved ones from their own mailbox, tracks replies, interview practice, and funding and visa steps. Use when the user says "/summer-job-finder", "quero um summer job", "summer job", "winter job", "estágio de pesquisa no exterior", "pesquisa fora do Brasil", "achar professores para mandar e-mail", "coleta e-mails de professores", "me ajuda a passar numa universidade de fora", "research internship abroad", "cold email professors", or asks which universities or labs to contact in their field. Not for full degree applications or for company jobs.
+allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/ranking.py *) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/find_professors.py *) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/tracker.py *) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/make_pdf.py *) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/mailer.py preview *) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/mailer.py sync *) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/mailer.py providers) WebSearch
 ---
 
 # summer-job-finder
@@ -8,6 +9,11 @@ description: Find and win a summer job, winter job, research internship or visit
 The method: most research spots are never advertised. The person writes directly to professors whose work matches
 theirs, with a CV and a one-page personal letter, many times, and needs a single yes. The people who taught it sent
 about 200 to 400 emails each. One of them got 7 interviews and 2 offers.
+
+**The person is probably not a developer.** You run every command yourself; never ask them to open a terminal, edit a
+file, or read a code. Do not show commands, paths of scripts, or words like "CSV", "script" or "batch code": say
+"your spreadsheet", "I checked", "these 4 emails". One question or action at a time, with exact clicks. If Python is
+missing, help them install it (on a Mac, the system offers it by itself; on Windows, the Microsoft Store).
 
 Talk to the person in their language. Write what goes to professors in English unless the person asks otherwise.
 
@@ -160,7 +166,8 @@ Dear Professor Jones,
 ...
 ```
 
-The CV must exist as a PDF with a clear name. Do not wrap lines inside a paragraph. The base is shared. What changes: name
+The CV must be a PDF with a clear name. If theirs is ready, copy it in. Otherwise you make it: write `cv.md`, fill every
+gap with the person, then `make_pdf.py cv.md Ana_Silva_CV.pdf`, look at the result, and show it to them. Do not wrap lines inside a paragraph. The base is shared. What changes: name
 and title, area, lab, the hook, and which of the person's experiences comes first. Before showing a batch, reread each
 one for a wrong name, wrong university, a leftover placeholder, a claim the person did not make, or a hook that the source page does not support.
 

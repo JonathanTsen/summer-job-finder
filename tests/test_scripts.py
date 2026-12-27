@@ -78,12 +78,36 @@ class Tracker(unittest.TestCase):
         self.assertNotEqual(run("tracker.py", "sent", self.sheet, "z@example.edu").returncode, 0)
 
 
+class Pdf(unittest.TestCase):
+    def make(self, text):
+        with tempfile.TemporaryDirectory() as d:
+            src, dst = os.path.join(d, "a.md"), os.path.join(d, "a.pdf")
+            with open(src, "w", encoding="utf-8") as f:
+                f.write(text)
+            r = run("make_pdf.py", src, dst)
+            if not os.path.exists(dst):
+                return r, b""
+            with open(dst, "rb") as f:
+                return r, f.read()
+
+    def test_pages(self):
+        r, data = self.make("# João Çelik\nx@y.z · [site](https://y.z)\n\n## A\n" + "- item **bold** (x)\n" * 90)
+        self.assertIn("2 page(s)", r.stdout, r.stderr)
+        self.assertTrue(data.startswith(b"%PDF-") and b"%%EOF" in data)
+
+    def test_refuses(self):
+        for text in ("# A\n\n[ADD: dates]", "# 李雷\n"):
+            r, data = self.make(text)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertEqual(data, b"")
+
+
 class Skill(unittest.TestCase):
     def test_frontmatter(self):
         with open(os.path.join(SKILL, "SKILL.md"), encoding="utf-8") as f:
             head = f.read().split("---")[1]
         self.assertIn("name: summer-job-finder\n", head)
-        desc = head.split("description: ")[1].strip()
+        desc = head.split("description: ")[1].split("\n")[0]
         self.assertLessEqual(len(desc), 1024)
         self.assertNotIn(": ", desc)  # would break the YAML
 

@@ -30,17 +30,22 @@ Ela não inventa e-mails nem experiências, e não envia nada sem a sua aprovaç
 | Hotmail, Outlook, Live, Microsoft 365, Proton | A IA usa o seu navegador, já logado (a Microsoft desligou o acesso por senha) |
 | Prefere clicar você mesmo | A skill deixa os rascunhos prontos na sua caixa |
 
-Para conectar direto, rode uma vez **no seu terminal**, nunca no chat:
-
-```bash
-python3 ~/.claude/skills/summer-job-finder/scripts/mailer.py login voce@gmail.com --name "Seu Nome"
-```
+Para conectar direto, diga "conecta meu Gmail". A skill explica onde clicar e abre uma janelinha para você colar a senha.
+**Nunca escreva a senha no chat.**
 
 No Gmail, use uma [senha de app](https://myaccount.google.com/apppasswords), que exige verificação em duas etapas. No Mac a
 senha fica no Keychain; nos outros sistemas, num arquivo que só o seu usuário lê (`~/.config/summer-job-finder`). A skill
 abre só mensagens dos professores da planilha, respostas aos seus e-mails e avisos de entrega que falhou.
 
 ## Instalar
+
+**Jeito fácil:** abra o Claude Code (ou o Codex) e escreva:
+
+> Instala essa skill pra mim: https://github.com/JonathanTsen/summer-job-finder
+
+Depois abra uma conversa nova e diga "quero um summer job".
+
+**Pelo terminal:**
 
 ```bash
 git clone https://github.com/JonathanTsen/summer-job-finder.git

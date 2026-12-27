@@ -2,7 +2,8 @@
 """Send approved emails from the person's own mailbox and follow the replies. The contact sheet is updated each time.
 
   mailer.py providers
-  mailer.py login ME                          the PERSON runs this in their own terminal; the password is typed there
+  mailer.py login ME --window                 opens a password window on the person's screen
+  mailer.py login ME                          the same, typed in the person's own terminal
   mailer.py preview contacts.csv FILE...      shows the exact batch and prints its approval code
   mailer.py drafts  contacts.csv FILE... --me ME                 puts them in the mailbox's Drafts
   mailer.py send    contacts.csv FILE... --me ME --approved CODE
@@ -114,8 +115,8 @@ def read_keychain(me):
 
 def load_account(me):
     if not os.path.exists(account_file(me)):
-        sys.exit(f"{me} is not connected. The person runs in their own terminal:\n"
-                 f'  python3 "{os.path.abspath(__file__)}" login {me}')
+        sys.exit(f"{me} is not connected. Run:\n"
+                 f'  python3 "{os.path.abspath(__file__)}" login {me} --window')
     with open(account_file(me), encoding="utf-8") as f:
         acc = json.load(f)
     acc["password"] = acc.get("password") or read_keychain(me)
@@ -148,15 +149,42 @@ def smtp_open(acc):
     return c
 
 
+def ask_in_window(address, hint):
+    """A native password window. The password comes back to this process only and is never printed."""
+    text = f"summer-job-finder\n\nPassword for {address}\n\n{hint}"
+    env = None
+    if sys.platform == "darwin":
+        script = ('on run argv\nactivate\nreturn text returned of (display dialog (item 1 of argv) default answer "" '
+                  'with hidden answer with title "summer-job-finder" giving up after 540)\nend run')
+        cmd = ["osascript", "-e", script, text]
+    elif os.name == "nt":
+        script = ("$c = Get-Credential -UserName $env:SJ_USER -Message $env:SJ_TEXT; "
+                  "if ($c) { [Console]::Out.Write($c.GetNetworkCredential().Password) }")
+        cmd = ["powershell", "-NoProfile", "-Command", script]
+        env = {**os.environ, "SJ_USER": address, "SJ_TEXT": text}
+    else:
+        cmd = ["zenity", "--password", "--title", f"summer-job-finder: {address}"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=560)
+    except (OSError, subprocess.TimeoutExpired):
+        r = None
+    if r is None or r.returncode or not r.stdout.strip():
+        sys.exit("No password was given (window closed, or it cannot open here). Nothing was saved.")
+    return r.stdout.strip()
+
+
 def login(a):
     if a.imap and a.smtp:
         imap, smtp, hint = a.imap, a.smtp, "Password for this mailbox"
     else:
         imap, smtp, hint = PROVIDERS[a.provider or provider_for(a.address)]
-    if not sys.stdin.isatty():
-        sys.exit("Run this in your own terminal, so the password is typed there and not in a chat.")
-    print(hint)
-    password = getpass.getpass(f"Password for {a.address} (nothing shows while you type): ").strip()
+    if a.window:
+        password = ask_in_window(a.address, hint)
+    elif sys.stdin.isatty():
+        print(hint)
+        password = getpass.getpass(f"Password for {a.address} (nothing shows while you type): ").strip()
+    else:
+        sys.exit("Use --window, or run this in your own terminal: the password must not go through a chat.")
     if imap.startswith(("imap.gmail", "imap.mail.")):
         password = password.replace(" ", "")
     acc = {"user": a.address, "name": a.name or "", "imap": imap, "smtp": smtp, "password": password}
@@ -573,6 +601,7 @@ def main():
     p = sub.add_parser("login")
     p.add_argument("address")
     p.add_argument("--name", help="name shown to the professor")
+    p.add_argument("--window", action="store_true", help="ask for the password in a window")
     p.add_argument("--provider", choices=PROVIDERS)
     p.add_argument("--imap")
     p.add_argument("--smtp")

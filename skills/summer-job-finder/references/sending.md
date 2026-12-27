@@ -10,17 +10,26 @@ python3 SKILL_DIR/scripts/mailer.py preview contacts.csv emails/a.md emails/b.md
 
 It refuses the batch when it finds a placeholder, a missing CV, a name that does not match, or someone already contacted.
 Show the person the full output, not a summary, in your message. Ask: "Posso enviar estes N e-mails?" (their language).
-Only after a clear yes use the approval code it printed. Any change to a text or to the CV changes the code: preview and
+Keep the code to yourself. Only after a clear yes use the approval code it printed. Any change to a text or to the CV changes the code: preview and
 ask again. Never pass a code the person has not approved.
 
 ## Route A: directly from the mailbox
 
-**Connect once.** The person runs this in their own terminal, because the password is typed there. Never ask for a
-password in chat, never run login for them, and never read the saved password or its file.
+**Connect once.** Guide them through the provider's page first. For Gmail, one step at a time:
+
+1. Open https://myaccount.google.com/security and turn on 2-Step Verification, if it is off.
+2. Open https://myaccount.google.com/apppasswords, type the name `summer job`, press Create.
+3. A yellow box shows 16 letters: copy them. That is the password to use, not the one of the Google account.
+
+Then tell them that a small window will open on their screen, and run this. They paste the password there; you never see it:
 
 ```bash
-python3 SKILL_DIR/scripts/mailer.py login person@gmail.com --name "Ana Silva"
+python3 SKILL_DIR/scripts/mailer.py login person@gmail.com --name "Ana Silva" --window
 ```
+
+It waits up to 9 minutes, so give the command a 10-minute limit. If the window cannot open (a remote session), the person
+runs the same line without `--window` in their own terminal. Never ask for a password in chat, and never read the saved
+password or its file.
 
 `mailer.py providers` says which password each provider wants. Gmail, Yahoo, AOL and iCloud need an app password, which
 needs two-step verification. University address on Google: add `--provider gmail` (the university may block it). Another
