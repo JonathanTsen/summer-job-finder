@@ -56,6 +56,7 @@ Read `skills/summer-job-finder/SKILL.md` and follow it. Load a reference only at
 | `skills/summer-job-finder/scripts/make_pdf.py` | Markdown to PDF |
 | `skills/summer-job-finder/scripts/mailer.py` | Preview, schedule, send, drafts, browser links, reply sync |
 | `skills/summer-job-finder/scripts/closed_days.py` | Holidays and year-end break by country |
+| `skills/summer-job-finder/scripts/tzdata-*.whl` | Timezone list from PyPI (Apache 2.0), unmodified: Windows has none. To update: `pip download tzdata --no-deps` |
 
 Every script answers `--help`.
 

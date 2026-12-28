@@ -168,7 +168,7 @@ Universidades: [ShanghaiRanking por área](https://www.shanghairanking.com/ranki
 
 **In one line:** an agent skill that finds professors at any university, verifies their emails on official pages, drafts
 tailored emails, sends only what the user approved from the user's own mailbox, and tracks replies in a local CSV.
-Python 3.9+, standard library only, no API key required.
+Python 3.9+, nothing to install, no API key required.
 
 ## 👋 Quem fez
 

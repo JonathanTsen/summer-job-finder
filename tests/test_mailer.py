@@ -12,6 +12,7 @@ import os
 import re
 import smtplib
 import ssl
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -152,6 +153,14 @@ class Offline(Base):
         with mock.patch.object(mailer.datetime, "datetime", Night):
             self.assertFalse(mailer.local_time({"timezone": "Asia/Tokyo"})[0])
         self.assertFalse(mailer.local_time({"timezone": "Nowhere/X"})[0])
+
+    def test_timezones_without_the_system_list(self):
+        """As on Windows: no list in the system, no tzdata installed."""
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import mailer, zoneinfo; assert not zoneinfo.TZPATH; "
+                "print([' there' in mailer.local_time({'timezone': z})[1] for z in ('America/Sao_Paulo', 'Asia/Tokyo')])")
+        p = subprocess.run([sys.executable, "-c", code, os.path.dirname(mailer.__file__)], capture_output=True, text=True,
+                           env={**os.environ, "PYTHONTZPATH": ""})
+        self.assertEqual(p.stdout.strip(), "[True, True]", p.stderr)
 
     def test_holidays(self):
         days = {"United States": "2027-11-25 2027-11-26 2027-01-18", "Canadá": "2027-05-24", "UK": "2027-03-29",

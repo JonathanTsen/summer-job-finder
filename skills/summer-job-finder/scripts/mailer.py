@@ -46,6 +46,9 @@ from email.message import EmailMessage
 import closed_days
 import tracker
 
+# Windows has no timezone list of its own. zoneinfo falls back to this copy of PyPI's tzdata (Apache 2.0), read from the zip.
+sys.path += glob.glob(os.path.join(glob.escape(os.path.dirname(os.path.abspath(__file__))), "tzdata-*.whl"))
+
 CONFIG = os.path.expanduser(os.environ.get("SUMMER_JOB_CONFIG", "~/.config/summer-job-finder"))
 SERVICE = "summer-job-finder"
 # imap, smtp, and what kind of password works
