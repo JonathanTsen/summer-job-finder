@@ -12,6 +12,7 @@ import os
 import re
 import smtplib
 import ssl
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -20,6 +21,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "skills", "summer-job-finder", "scripts"))
+import closed_days  # noqa: E402
 import mailer  # noqa: E402
 import tracker  # noqa: E402
 
@@ -152,6 +154,175 @@ class Offline(Base):
             self.assertFalse(mailer.local_time({"timezone": "Asia/Tokyo"})[0])
         self.assertFalse(mailer.local_time({"timezone": "Nowhere/X"})[0])
 
+    def test_timezones_without_the_system_list(self):
+        """As on Windows: no list in the system, no tzdata installed."""
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import mailer, zoneinfo; assert not zoneinfo.TZPATH; "
+                "print([' there' in mailer.local_time({'timezone': z})[1] for z in ('America/Sao_Paulo', 'Asia/Tokyo')])")
+        p = subprocess.run([sys.executable, "-c", code, os.path.dirname(mailer.__file__)], capture_output=True, text=True,
+                           env={**os.environ, "PYTHONTZPATH": ""})
+        self.assertEqual(p.stdout.strip(), "[True, True]", p.stderr)
+
+    def test_holidays(self):
+        days = {"United States": "2027-11-25 2027-11-26 2027-01-18", "Canadá": "2027-05-24", "UK": "2027-03-29",
+                "Germany": "2027-05-17", "Japan": "2027-03-22", "France": "2027-07-14", "China": "2027-01-01"}
+        for country, text in days.items():
+            for day in text.split():
+                self.assertTrue(closed_days.closed(country, datetime.date.fromisoformat(day)), (country, day))
+        for country, day in (("United States", "2027-01-05"), ("China", "2026-12-28"), ("Nowhere", "2027-07-14")):
+            self.assertEqual(closed_days.closed(country, datetime.date.fromisoformat(day)), "", (country, day))
+        self.assertTrue(closed_days.closed("Nowhere", datetime.date(2026, 12, 28)))
+        self.assertFalse(closed_days.known("Nowhere"))
+
+    def test_next_slot(self):
+        def slot(now, queued=None, country="United States", zone="America/Los_Angeles", closed=()):
+            now = datetime.datetime.fromisoformat(now + "+00:00")
+            queued = datetime.datetime.fromisoformat(queued + "+00:00") if queued else now
+            got = mailer.next_slot({"timezone": zone, "country": country}, now, queued, closed)
+            return "now" if got == now else f"{got:%Y-%m-%d %H:%M}"
+        self.assertEqual(slot("2027-01-12T13:00"), "2027-01-12 08:00")  # 5 in the morning in California: wait for 8
+        self.assertEqual(slot("2027-01-12T17:00"), "now")               # 9 there
+        self.assertEqual(slot("2027-01-12T22:00"), "2027-01-13 08:00")  # 14 there: next morning
+        self.assertEqual(slot("2027-01-12T22:00", "2027-01-11T22:00"), "now")  # but not if this morning was missed
+        self.assertEqual(slot("2027-01-13T02:00", "2027-01-11T22:00"), "2027-01-13 08:00")
+        self.assertEqual(slot("2027-01-15T22:00"), "2027-01-19 08:00")  # Friday, weekend, Martin Luther King Day
+        self.assertEqual(slot("2026-12-28T17:00"), "2027-01-04 08:00")  # year-end break
+        self.assertEqual(slot("2027-03-12T22:00"), "2027-03-15 08:00")  # the clocks change that weekend
+        self.assertEqual(slot("2027-02-04T01:00", country="China", zone="Asia/Shanghai",
+                              closed=[("china", "2027-02-04", "2027-02-12")]), "2027-02-15 08:00")
+        self.assertIsNone(mailer.next_slot({"timezone": "Nowhere/X"}, mailer.utcnow(), mailer.utcnow()))
+
+    def schedule(self, *files, extra=()):
+        with mock.patch.object(mailer, "load_account"), mock.patch.object(mailer, "start_queue", return_value="started"):
+            return cli("schedule", self.sheet, *files, "--me", "x@gmail.com", "--approved", self.code(*files), *extra)
+
+    def test_schedule_needs_the_window_and_never_doubles(self):
+        self.confirm.return_value = False
+        self.assertIn("did not confirm", self.schedule(self.files[0])[1])
+        self.assertEqual(mailer.read_jobs(self.sheet), [])
+        self.confirm.return_value = True
+        out, err = self.schedule(self.files[0], extra=("--closed", "Canada:2027-02-01:2027-02-02"))
+        self.assertIsNone(err)
+        self.assertIn("1 email(s) scheduled", out)
+        self.assertIn("Already in the queue", self.schedule(*self.files)[1])
+        with mock.patch.object(mailer, "start_queue", return_value="running"):
+            self.assertIn(f"waiting {self.mails[0]}", cli("outbox", self.sheet)[0])
+        self.assertIn("1 batch(es) cancelled", cli("outbox", self.sheet, "--cancel")[0])
+        self.assertIn("Nothing is waiting", cli("outbox", self.sheet)[0])
+
+    def test_queue_that_cannot_start_leaves_nothing_behind(self):
+        with mock.patch.object(mailer, "load_account"), mock.patch.object(mailer, "start_queue", return_value=""):
+            _, err = cli("schedule", self.sheet, self.files[0], "--me", "x@gmail.com", "--approved", self.code(self.files[0]))
+        self.assertIn("nothing was scheduled", err)
+        self.assertEqual(mailer.read_jobs(self.sheet), [])
+
+    def test_scheduled_text_cannot_change(self):
+        self.schedule(*self.files)
+        self.write(0, body="Something else.")
+        with mock.patch.object(mailer, "send_one", side_effect=AssertionError("must not send")):
+            out, err = cli("work", self.sheet)
+        self.assertIsNone(err)
+        self.assertIn("changed after the approval", out)
+        self.assertEqual(mailer.read_jobs(self.sheet), [])
+
+    def run_queue(self, start, hours, on_sleep=lambda clock: None, send=None):
+        """Runs the queue with a false clock. Returns the (time, address) of each email and the log."""
+        clock, sent = [datetime.datetime.fromisoformat(start + "+00:00")], []
+        end = clock[0] + datetime.timedelta(hours=hours)
+
+        class Stop(Exception):
+            pass
+
+        def sleep(seconds):
+            clock[0] += datetime.timedelta(seconds=seconds)
+            on_sleep(clock)
+            if clock[0] > end:
+                raise Stop
+
+        def one(sheet, acc, m, r):
+            result = send(m) if send else "sent"
+            if result == "sent":
+                sent.append((f"{clock[0]:%d %H}", m["to"]))
+                mailer.update(sheet, m["to"], lambda x: tracker.mark_sent(x, f"{clock[0]:%Y-%m-%d}"))
+            return result, m["to"]
+        out = io.StringIO()
+        with mock.patch.object(mailer, "utcnow", lambda: clock[0]), mock.patch.object(mailer.time, "sleep", sleep), \
+                mock.patch.object(mailer, "today", lambda: f"{clock[0]:%Y-%m-%d}"), \
+                mock.patch.object(mailer, "load_account"), mock.patch.object(mailer, "sync_mailbox"), \
+                mock.patch.object(mailer, "send_one", one), contextlib.redirect_stdout(out):
+            with contextlib.suppress(Stop):
+                mailer.work(mock.Mock(sheet=self.sheet))
+        return sent, out.getvalue()
+
+    def queue(self, queued, *files):
+        self.schedule(*files)
+        for j in mailer.read_jobs(self.sheet):
+            path = j.pop("path")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({**j, "queued": queued + "+00:00"}, f)
+
+    def places(self, *places):
+        rows = tracker.load(self.sheet)
+        for r, (country, zone) in zip(rows, places):
+            r.update(country=country, timezone=zone)
+        tracker.save(self.sheet, rows)
+
+    def test_queue_sends_each_in_its_own_morning(self):
+        self.places(("United States", "America/Los_Angeles"), ("Portugal", "Europe/Lisbon"), ("Japan", "Asia/Tokyo"))
+        self.queue("2027-01-12T21:00", *self.files)  # a Tuesday
+        sent, log = self.run_queue("2027-01-12T21:00", 48)
+        self.assertEqual(sent, [("12 23", self.mails[2]), ("13 08", self.mails[1]), ("13 16", self.mails[0])])
+        self.assertIn("finished", log)
+        self.assertEqual(mailer.read_jobs(self.sheet), [])
+
+    def test_queue_survives_sleep_cancel_and_age(self):
+        self.places(("United States", "America/Los_Angeles"), ("Portugal", "Europe/Lisbon"))
+        self.queue("2027-01-12T21:00", *self.files[:2])
+
+        def laptop(clock):  # closed all night, opened at 13:00 in Lisbon
+            if clock[0].hour == 22:
+                clock[0] = clock[0].replace(day=13, hour=13)
+            elif clock[0].hour == 15:
+                cli("outbox", self.sheet, "--cancel")
+        sent, _ = self.run_queue("2027-01-12T21:00", 48, laptop)
+        self.assertEqual(sent, [("13 13", self.mails[1])])
+        self.queue("2027-01-12T21:00", self.files[0])
+        sent, log = self.run_queue("2027-02-10T17:00", 24)
+        self.assertEqual(sent, [])
+        self.assertIn("days old", log)
+
+    def test_queue_offline_and_refused(self):
+        self.queue("2027-01-12T01:00", *self.files)
+        answers = iter(["offline", "sent", "stop"])
+        sent, log = self.run_queue("2027-01-12T13:00", 48, send=lambda m: next(answers))
+        self.assertEqual(len(sent), 1)
+        self.assertIn("STOPPED", log)
+        self.assertEqual(mailer.read_jobs(self.sheet), [])
+
+    def test_queue_respects_the_daily_limit(self):
+        self.schedule(*self.files, extra=("--max-per-day", "1"))
+        for j in mailer.read_jobs(self.sheet):
+            path = j.pop("path")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({**j, "queued": "2027-01-11T01:00+00:00"}, f)
+        sent, _ = self.run_queue("2027-01-12T12:00", 72)
+        self.assertEqual([when for when, _ in sent], ["12 13", "13 13", "14 13"])
+
+    def test_real_background_process(self):
+        """Starts, holds the queue alone, and ends by itself when cancelled."""
+        self.places(*[("Canada", "America/Toronto")] * 3)
+        self.schedule(self.files[0])
+        for j in mailer.read_jobs(self.sheet):  # far from any morning, so it only waits
+            path = j.pop("path")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({**j, "closed": [["canada", "2000-01-01", "2099-01-01"]]}, f)
+        self.assertEqual(mailer.start_queue(self.sheet), "started")
+        self.assertEqual(mailer.start_queue(self.sheet), "running")
+        cli("outbox", self.sheet, "--cancel")
+        with mailer.only_one(self.sheet, wait=40) as free:
+            self.assertTrue(free)
+        with open(os.path.join(mailer.outbox_dir(self.sheet), "log.txt"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "")
+
     def window(self, *answers):
         with mock.patch.object(mailer, "show_window", side_effect=answers):
             return mailer.ask_in_window("a@gmail.com", "gmail", "pt")
@@ -268,6 +439,20 @@ class Server(Base):
             c = mailer.imap_open({**self.acc, "user": m})
             self.assertEqual(c.select("INBOX")[1], [b"1"])
             c.logout()
+
+    def test_scheduled_email_really_arrives(self):
+        out, err = cli("preview", self.sheet, self.files[2])
+        with mock.patch.object(mailer, "start_queue", return_value="started"):
+            cli("schedule", self.sheet, self.files[2], "--me", self.me, "--approved", re.search(r"code: (\w+)", out)[1])
+        with mock.patch.object(mailer, "next_slot", lambda r, now, *rest: now):
+            log, err = cli("work", self.sheet)
+        self.assertIsNone(err)
+        self.assertIn("finished", log)
+        self.assertEqual(self.row(2)["status"], "sent")
+        c = mailer.imap_open({**self.acc, "user": self.mails[2]})
+        self.assertEqual(c.select("INBOX")[1], [b"1"])
+        self.assertEqual(mailer.fetch(c, b"1")["Message-ID"], self.row(2)["message_id"])
+        c.logout()
 
     def test_followup_threads_and_stops_after_reply(self):
         self.send(self.files[0], self.files[1])

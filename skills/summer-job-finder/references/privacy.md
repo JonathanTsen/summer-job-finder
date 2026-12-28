@@ -23,6 +23,9 @@ Se você guardar a pasta em um lugar sincronizado (iCloud, OneDrive, Google Driv
 
 - **Envio direto:** antes de cada lote, uma janela no seu computador mostra os destinatários e o anexo. Só sai se **você**
   clicar em Enviar. Pelo navegador não há essa janela: a IA mostra o lote na conversa e espera o seu sim.
+- **Envio agendado:** a mesma janela mostra o horário de cada e-mail e só agenda se **você** clicar em Agendar. Depois, um
+  programa fica rodando no seu computador até a fila acabar. Se um texto ou anexo mudar depois do seu sim, ele não sai. A
+  fila e o registro, que inclui as respostas recebidas, ficam na pasta `contacts.outbox`, dentro de `summer-job`.
 - **Anexos:** só PDF ou Word de dentro da pasta `summer-job`. Outro arquivo do computador é recusado.
 - **Leitura do e-mail:** abre só mensagens dos professores da planilha, respostas aos seus e-mails e avisos de entrega que
   falhou, nunca anteriores ao contato. Os avisos podem ser baixados para saber de qual e-mail falam; os que não são da
@@ -40,8 +43,9 @@ Se você guardar a pasta em um lugar sincronizado (iCloud, OneDrive, Google Driv
 
 ## Apagar tudo
 
-1. Diga "desconecta meu e-mail", ou rode `mailer.py logout SEU_EMAIL`.
-2. Apague a senha na página do provedor (no Gmail, https://myaccount.google.com/apppasswords).
-3. Apague a pasta `summer-job`.
+1. Se houver e-mails agendados, diga "cancela a fila de e-mails".
+2. Diga "desconecta meu e-mail", ou rode `mailer.py logout SEU_EMAIL`.
+3. Apague a senha na página do provedor (no Gmail, https://myaccount.google.com/apppasswords).
+4. Apague a pasta `summer-job`.
 
 Achou um problema? Abra uma issue no GitHub, sem dados pessoais.
