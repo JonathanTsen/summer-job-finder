@@ -54,7 +54,8 @@ Read `skills/summer-job-finder/SKILL.md` and follow it. Load a reference only at
 | `skills/summer-job-finder/scripts/find_professors.py` | Candidate researchers (names to verify, not contacts) |
 | `skills/summer-job-finder/scripts/tracker.py` | The contact sheet |
 | `skills/summer-job-finder/scripts/make_pdf.py` | Markdown to PDF |
-| `skills/summer-job-finder/scripts/mailer.py` | Preview, send, drafts, browser links, reply sync |
+| `skills/summer-job-finder/scripts/mailer.py` | Preview, schedule, send, drafts, browser links, reply sync |
+| `skills/summer-job-finder/scripts/closed_days.py` | Holidays and year-end break by country |
 
 Every script answers `--help`.
 

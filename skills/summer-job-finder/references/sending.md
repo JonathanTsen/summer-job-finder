@@ -62,7 +62,25 @@ and Terra use the mailbox password itself: say so, and mention Route B. Universi
 **First time:** suggest a rehearsal. Make a separate test sheet with the person's own address as the only contact, and send
 one email to it, so they see how it arrives.
 
-**Send:**
+**Schedule (the usual way):**
+
+```bash
+python3 SKILL_DIR/scripts/mailer.py schedule contacts.csv emails/a.md emails/b.md --me person@gmail.com --approved CODE
+```
+
+`preview` already shows, for each email, the time it would leave, there and on the person's computer. Say it in plain words:
+"o e-mail da Califórnia sai na terça às 13h daqui, 8h lá". A window with the times opens, and nothing is scheduled until they
+click **Agendar**. Then a background process sends each one, reads the replies before sending, and updates the sheet.
+
+- The computer must be on, awake and online at those times. A morning missed is made up later the same day, or on the next
+  working morning. Say this before they choose, above all for Europe: morning there is before dawn in Brazil.
+- After a restart, `mailer.py outbox contacts.csv` starts the queue again. The same command shows what is waiting.
+- `outbox --cancel` stops everything that has not left. To change a text, cancel, edit, preview and schedule again: a file
+  edited after the approval is never sent.
+- `--closed "China:2027-02-05:2027-02-12"` adds days off. `python3 SKILL_DIR/scripts/closed_days.py Germany` lists the known ones.
+- An approval is good for 21 days.
+
+**Send now,** when the person asks and it is business hours there:
 
 ```bash
 python3 SKILL_DIR/scripts/mailer.py send contacts.csv emails/a.md emails/b.md --me person@gmail.com --approved CODE
@@ -73,8 +91,8 @@ Tell them it is coming. Never click it for them, and never look for a way around
 Portuguese. If they do not confirm, ask what to change.
 
 After that it checks replies first, waits 1-2 minutes between emails, and updates the sheet after each one. Ten emails take about 15
-minutes, so run it in the background if you can. Those outside the professor's business hours stay unsent: tell the
-person when to run again. The same approval does not cover a smaller batch, so preview the rest and ask again.
+minutes, so run it in the background if you can. Those outside the professor's business hours, or on a holiday there, stay unsent: offer
+to schedule them. The same approval does not cover a smaller batch, so preview the rest and ask again.
 Use `--any-time` only if the person asks.
 
 "STOPPED" means the provider refused or the connection fell. Do not retry in a loop. Run `sync` and read the sheet.
@@ -110,6 +128,10 @@ the one they chose.
 
 If you are not sure it went out, look in Sent. Found: `tracker.py sent`. Not there: `tracker.py unlock`, then try again.
 Never resend on a guess. Stop the batch at any warning about limits, suspicious activity or a captcha, and tell the person.
+
+**To leave at a better hour:** Gmail and Outlook have their own "Schedule send", and it works with the computer off. Take the
+time from `preview` (the one on this computer), add `--any-time` to `compose`, choose Schedule send instead of Send, check the
+date in the Scheduled folder, and record it with `tracker.py sent contacts.csv EMAIL --date YYYY-MM-DD` (the day it leaves).
 
 **Watch:** in the webmail search box, look for `from:professor@university.edu` for the contacts with status `sent` or
 `followed_up` (several at once with OR where it works), then for `mailer-daemon` and `postmaster`, and look at the junk

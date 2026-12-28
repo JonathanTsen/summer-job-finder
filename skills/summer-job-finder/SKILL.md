@@ -141,7 +141,7 @@ python3 "$SKILL_DIR/scripts/tracker.py" check summer-job/contacts.csv
 ```
 
 `batch.json` is a list of objects with: `name`, `email`, `email_source`, `website`, `area`, `lab`, `university`,
-`country`, `rank`, `wave`, `hook`, `hook_source`, `timezone` (IANA name of the campus, `America/Toronto`), `notes`. `check` lists what is missing. It checks form, not truth.
+`country` (in English, it decides the holidays), `rank`, `wave`, `hook`, `hook_source`, `timezone` (IANA name of the campus, `America/Toronto`), `notes`. `check` lists what is missing. It checks form, not truth.
 
 ## 4. CV and personal letter
 
@@ -188,6 +188,11 @@ mailbox, or send through their browser without giving any password. They choose.
 Batches of 10-20: `mailer.py preview`, the person approves, send. Emails go one professor at a time, never BCC, Monday to
 Friday in business hours **in the professor's time zone**, spaced out, at most 30 a day, so they do not go to spam.
 
+**When.** By default, schedule: `mailer.py schedule` leaves each email for the professor's next working morning (8 to 11
+there), and skips weekends, the year-end break and the holidays of the main countries. The person approves once and keeps the
+computer on. Tell them the times in **their** clock. Send at once only if they ask. Before scheduling, look up what
+the script does not know (Lunar New Year, Eid, reading week, a country it says it has no list for) and pass it with `--closed`.
+
 - Use an account the person uses often.
 - Several professors in one department is fine when their research differs. Do not send them identical text.
 
@@ -195,7 +200,8 @@ Friday in business hours **in the professor's time zone**, spaced out, at most 3
 
 ## 6. Replies and follow-ups
 
-**Watch the replies.** At the start of every session, and before any follow-up, check the mailbox: `mailer.py sync
+**Watch the replies.** At the start of every session, run `mailer.py outbox contacts.csv` first: it says what the queue did,
+with the replies it found, and restarts it if the computer was restarted. Then, and before any follow-up, check the mailbox: `mailer.py sync
 contacts.csv --me ADDRESS`, or through the browser as in `references/sending.md`. It records what was sent, replies,
 automatic answers and bounces. Then, for each reply, read it, set `interview`, `accepted` or `rejected` with
 `tracker.py status`, tell the person what it says and by when to answer, and draft the answer. Offer to repeat the check
@@ -212,7 +218,7 @@ Silence and no are normal. Prepare the person for that, and look at the numbers 
 - After 20-30 emails without any positive reply, change something: hook, first paragraph, fit of the professors, or level
   of the universities. If wave 1 brings interviews, move up to the next wave.
 - Record results: `tracker.py status contacts.csv EMAIL replied|interview|accepted|rejected|bounced|do_not_contact`.
-- When someone accepts, pause the remaining emails, and answer everyone still talking to them.
+- When someone accepts, pause the remaining emails (`mailer.py outbox contacts.csv --cancel` for the queue), and answer everyone still talking to them.
 
 ## 7. Interview, funding, visa
 

@@ -64,7 +64,7 @@ Faço psicologia, 3º ano, trabalhei na clínica-escola. Quero Canadá ou Portug
 | 🎓 | **Escolhe as universidades**: sua lista, seus países ou as 50 melhores da área | Ranking consultado on-line na hora |
 | 🔎 | **Acha os professores** que pesquisam o que você gosta | E-mail lido na página oficial, nunca adivinhado |
 | ✍️ | **Escreve CV, carta e um e-mail por professor** | Não inventa nada sobre você |
-| 📬 | **Envia do seu próprio e-mail**, no horário do professor | Só depois do seu sim, até 30 por dia |
+| 📬 | **Envia do seu próprio e-mail**, de manhã no horário do professor, e pula feriados e recesso | Só depois do seu sim, até 30 por dia |
 | 📊 | **Mantém a planilha em dia**: enviado, respondeu, voltou | Não escreve duas vezes para a mesma pessoa por engano |
 | 🔔 | **Avisa quem merece um lembrete** e treina a entrevista | Um único lembrete por professor |
 
@@ -138,6 +138,14 @@ cd summer-job-finder
 
 Mantenha a pasta: `git pull` atualiza a skill. No Windows, copie `skills/summer-job-finder` para `.claude\skills` (Claude Code)
 e `.agents\skills` (Codex), dentro da sua pasta de usuário. Precisa de Python 3.9 ou mais novo.
+</details>
+
+<details>
+<summary><b>Preciso ficar acordado para enviar no horário de lá?</b></summary><br>
+
+Não. Você aprova uma vez, e cada e-mail sai sozinho na manhã do professor. Só deixe o computador ligado e com internet. Se ele
+estiver desligado na hora, o e-mail sai mais tarde no mesmo dia ou na próxima manhã de trabalho. Se você reiniciar o
+computador, abra a IA e diga "confere a fila de e-mails".
 </details>
 
 <details>
